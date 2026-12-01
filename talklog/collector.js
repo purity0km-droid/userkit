@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.4.2';
+  var VER = '1.4.3';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -59,7 +59,16 @@
   /* ------------------------------------------------------------ 集めたもの */
   var blocks = new Map();   // blockKey → { items:[{kind,name,right,body}], idx, local }
   var order = [];           // blockKey の並び(古い→新しい)
-  var opts = { narration: true, info: true, dream: true };
+  // 書き出す物の選択。夢は「のぞく」を talklog が押すので、初めは切っておく(1.4.3)。
+  // インフォボックスを外すと、閉じた箱も押して開かない。選んだ物は zeta の枠の localStorage に覚える(読めない端末では毎回この初期値)
+  // cont = 前回の続きから(前に書き出したトークは、そこまでで遡るのを止め、そこから後を書き出す。1.4.3)
+  var OPTS_KEY = 'userkit:talklog:opts';
+  var opts = { narration: true, info: true, dream: false, cont: true };
+  try {
+    var savedOpts = JSON.parse(localStorage.getItem(OPTS_KEY) || 'null');
+    if (savedOpts) Object.keys(opts).forEach(function (k) { if (typeof savedOpts[k] === 'boolean') opts[k] = savedOpts[k]; });
+  } catch (e) { /* 初期値のまま */ }
+  function optsSave() { try { localStorage.setItem(OPTS_KEY, JSON.stringify(opts)); } catch (e) { /* 覚えられなければ次は初期値 */ } }
   // scrollDir: 最後に動いた向き(上 -1 / 下 1)。moveDir: 自動で動かしている間の向き(手で動かしているときは 0)
   var lastFromBottom = null, scrollDir = 0, moveDir = 0, sawBottom = false;
   var infoClicked = typeof WeakSet === 'function' ? new WeakSet() : null;
@@ -90,7 +99,7 @@
   /** インフォボックス: 「ラベル：値」の行にする。閉じていたら一度だけ開く */
   function infoText(box) {
     var col = box.querySelector(SEL.infoCollapsed);
-    if (col && infoClicked && !infoClicked.has(box)) {
+    if (col && opts.info && infoClicked && !infoClicked.has(box)) {
       infoClicked.add(box);
       var btn = col.closest('button');
       if (btn) { try { btn.click(); return null; } catch (e) { /* 見えている分で */ } }
@@ -284,7 +293,7 @@
         boxes.push(box);
         // 閉じていたら一度だけ開く(開いた後の行は次の読み取りで拾う)
         var shut = box.querySelector('.text-ellipsis');
-        if (shut && infoClicked && !infoClicked.has(box)) {
+        if (shut && opts.info && infoClicked && !infoClicked.has(box)) {
           infoClicked.add(box);
           var btn = shut.closest('button');
           if (btn) { try { btn.click(); return null; } catch (e) { /* 見えている分で */ } }
@@ -833,7 +842,12 @@
   }
   /** 案内の文: 画面にある、まだ読んでいない札 */
   function dreamGuide() {
-    if (!opts.dream) return null;
+    if (!opts.dream) {
+      // 切っているときは押さない。開ける札が画面にあれば、入れ方だけ知らせる
+      var open = false;
+      dreamCards.forEach(function (c) { if (!c.past) open = true; });
+      return open ? { text: '☾ 夢の中身も保存するときは、下の「夢を入れる」をオンにしてください。オンにすると、talklog が夢を開いてページをめくります。' } : null;
+    }
     if (dreamMsg && !dreamBusy && !dreamPanel()) dreamMsg = null;   // パネルを閉じたら知らせも消す
     if (dreamMsg) return dreamMsg;
     var rows = document.querySelectorAll('[role="log"] [data-index][data-key]'), latest = false, any = false;
@@ -952,19 +966,60 @@
     scan();
     await autoDreams(my);
   }
+  /*
+   * 前回の続き(1.4.3): 書き出しに成功したら、新しい方の塊のキーを 5 つ覚える(枠の localStorage。書き出し 30 回分まで)。
+   * 部屋の番号は覚えない。zeta の発言のキー(message-<id>)は部屋をまたいで重ならないので、遡る途中で覚えたキーが出てきたら、そこが前回の終わり。
+   * 最後の返答を作り直すとキーが変わるので、5 つのうち見つかったいちばん新しい物を使う
+   */
+  var LAST_KEY = 'userkit:talklog:last', LAST_KEEP = 5, LAST_MAX = 30;
+  var CLIMB_CAP = 1000;   // 自動で遡るは、1 回でこの数の塊を読み込んだら止まる(続けるときはもう一度押す)
+  function lastList() {
+    try { var a = JSON.parse(localStorage.getItem(LAST_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  var endSet = null;   // 覚えたキーの集まり(読み直しを避ける。覚え直したら作り直す)
+  function lastKeys() {
+    if (endSet) return endSet;
+    var set = {};
+    lastList().forEach(function (e) { (e && Array.isArray(e.k) ? e.k : []).forEach(function (k) { set[k] = true; }); });
+    return (endSet = set);
+  }
+  /** order の中で、前回の書き出しの終わり(覚えたキーのうち、いちばん新しい物)の位置。無ければ -1 */
+  function prevEnd(set) {
+    set = set || lastKeys();
+    for (var i = order.length - 1; i >= 0; i--) if (set[order[i]]) return i;
+    return -1;
+  }
+  function newestKeys() {
+    var out = [];
+    for (var i = order.length - 1; i >= 0 && out.length < LAST_KEEP; i--) if (/^message-/.test(order[i])) out.push(order[i]);
+    return out;
+  }
+  function rememberEnd(keys) {
+    if (!keys || !keys.length) return;
+    try {
+      var a = lastList().filter(function (e) { return e && Array.isArray(e.k) && e.k.join() !== keys.join(); });
+      a.push({ k: keys, t: Date.now() });
+      localStorage.setItem(LAST_KEY, JSON.stringify(a.slice(-LAST_MAX)));
+    } catch (e) { /* 覚えられなければ、次は最初まで遡る */ }
+    endSet = null;
+  }
+
   /** 一番上(最初の発言)まで自動で遡る。古い分の読み込みを待ちながら進む */
   async function climbUp() {
     var my = ++runId;
     var t = scroller();
     if (!t) { scan(); return; }
     setState('climbing');
-    var still = 0;
+    var still = 0, from = order.length, ends = opts.cont ? lastKeys() : {}, stop = 'top';
     scan();
     await autoDreams(my);
     while (my === runId) {
+      // 前回の書き出しの終わりまで来た / 1 回で読み込む数の上限に来た
+      if (opts.cont && prevEnd(ends) >= 0) { stop = 'cont'; break; }
+      if (order.length - from >= CLIMB_CAP) { stop = 'paused'; break; }
       if (atTop(t)) {
         var h0 = t.scrollHeight, prev = snap();
-        await sleep(1200);   // 古い発言の読み込みを待つ
+        await sleep(2000);   // 古い発言の読み込みを待つ(1.4.3 で 1.2 秒から延ばした)
         // 読み込んだはずみで画面が跳んで、間を飛ばすことがある → つながるまで戻って読み直す
         moveDir = -1;
         scan(true);
@@ -979,11 +1034,13 @@
       await autoDreams(my);
     }
     scan();
-    if (my === runId) setState('top');
+    if (my === runId) setState(stop);
   }
   function stopRun() { runId++; setState('ready'); }
 
   /* ------------------------------------------------------------ 書き出し */
+  /** 書き出す範囲の始め。前回の続きからなら、前回の終わりの塊(重ねて 1 つ入れる)。無ければ最初から */
+  function collectFrom() { return opts.cont ? Math.max(0, prevEnd()) : 0; }
   function collect() {
     var out = [];
     var seenMsg = {};
@@ -991,7 +1048,7 @@
       var b = blocks.get(k);
       if (b && !b.local) b.items.forEach(function (x) { seenMsg[x.name + '|' + x.body] = true; });
     });
-    order.forEach(function (k) {
+    order.slice(collectFrom()).forEach(function (k) {
       var b = blocks.get(k);
       if (!b) return;
       b.items.forEach(function (x) {
@@ -1033,7 +1090,8 @@
     return t || 'トーク';
   }
 
-  function buildHtml(items) {
+  /** cont = 前回の書き出しの続きから書き出したか(見出しの下と JSON の continued に入れる) */
+  function buildHtml(items, cont) {
     var title = pageTitle();
     var now = new Date();
     var rows = items.map(function (x) {
@@ -1041,7 +1099,10 @@
       return '<div class="m ' + cls + '">' + (x.name && x.kind !== 'narration' ? '<div class="nm">' + esc(x.name) + '</div>' : '') +
         '<div class="bb">' + lineHtml(x.body) + '</div></div>';
     }).join('\n');
-    var data = JSON.stringify({ app: 'talklog', version: 1, tool: VER, title: title, savedAt: now.toISOString(), items: items })
+    var meta = { app: 'talklog', version: 1, tool: VER, title: title, savedAt: now.toISOString() };
+    if (cont) meta.continued = true;
+    meta.items = items;
+    var data = JSON.stringify(meta)
       .replace(/</g, '\\u003c');
     var css = [
       ':root{--bg:#f5f7fb;--them:#fff;--me:#e9e6ff;--line:#e6e3fa;--text:#2c2c2c;--muted:#6b6478;--accent:#6d5dfc}',
@@ -1063,7 +1124,7 @@
     ].join('\n');
     return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(title) + ' — talklog</title><style>' + css + '</style></head><body><div class="wrap">' +
-      '<header><h1>' + esc(title) + '</h1><div class="meta">書き出し: ' + esc(now.toLocaleString('ja-JP')) + ' ／ ' + items.length + '件</div></header>' +
+      '<header><h1>' + esc(title) + '</h1><div class="meta">書き出し: ' + esc(now.toLocaleString('ja-JP')) + ' ／ ' + items.length + '件' + (cont ? ' ／ 前回の書き出しの続きから' : '') + '</div></header>' +
       rows +
       '<footer>talklog で保存したトークです(zeta非公式ツール)。発言の日時は保存されません。</footer>' +
       '</div><script type="application/json" id="talklog-data">' + data + '</' + 'script></body></html>';
@@ -1082,12 +1143,19 @@
     scan();
     var items = collect();
     if (!items.length) { setState('ready'); say('発言が見つかりませんでした。トーク画面で開いているか確かめてください。', true); return; }
-    var file = { name: fileName(), html: buildHtml(items), n: items.length };
-    if (!inFrame()) { downloadHtml(file.name, file.html); setState('done', items.length); return; }
+    var cont = opts.cont && prevEnd() >= 0;
+    var file = { name: fileName(), html: buildHtml(items, cont), n: items.length, cont: cont, keys: newestKeys() };
+    if (!inFrame()) { downloadHtml(file.name, file.html); saved(file); return; }
     // iframe の中ではファイルを保存できないので、親のページ(zeta-ai.io)で動いている talklog に渡す
-    if (await saveViaHost(file)) { setState('done', items.length); return; }
+    if (await saveViaHost(file)) { saved(file); return; }
     pending = file;
     setState('savefail', items.length);
+  }
+  /** 保存できたら、次の「前回の続き」のために終わりを覚える(保存できたか分からない「共有」の取り消しでは覚えない) */
+  function saved(file) {
+    rememberEnd(file.keys);
+    doneCont = file.cont;
+    setState('done', file.n);
   }
 
   function inFrame() { try { return window.parent !== window; } catch (e) { return true; } }
@@ -1104,8 +1172,9 @@
   }
 
   /*
-   * 親のページとの受け渡し。中身は MessageChannel の口だけを通すので、zeta 自身の画面のメッセージには流れない。
-   *   iframe → 親: window.postMessage({ talklog: 'save', v: 1 }, 親のオリジン, [口])
+   * 親のページとの受け渡し。中身は MessageChannel の口だけを通すので、zeta 自身の画面のメッセージには流れない
+   * (最初の合図 { talklog: 'save' } は親のページの message なので、zeta の画面からも見える)。
+   *   iframe → 親: window.postMessage({ talklog: 'save', v: 1 }, 親のオリジン(hostOrigin), [口])
    *   親 → 口: { type: 'ready' } → 口 → 親: { type: 'save', name, html } → 親 → 口: { type: 'saved' } / { type: 'failed' }
    */
   function saveViaHost(file) {
@@ -1126,10 +1195,29 @@
         else if (d.type === 'saved') finish(true);
         else if (d.type === 'failed') finish(false);
       };
-      var target = '*';
-      try { if (location.ancestorOrigins && location.ancestorOrigins.length) target = location.ancestorOrigins[0]; } catch (e) { /* 使えないブラウザ */ }
+      var target = hostOrigin();
+      if (!target) { finish(false); return; }
       try { window.parent.postMessage({ talklog: 'save', v: 1 }, target, [ch.port2]); } catch (e) { finish(false); }
     });
+  }
+  /**
+   * 書き出しを渡す先(親のページのオリジン)。zeta のページ(と、127.0.0.1 どうしの模擬ページ)にだけ渡す。'*' は使わない(1.4.3)。
+   * ancestorOrigins があればそれで決める(zeta でなければ渡さない)。無いブラウザ(Firefox)は referrer を見て、
+   * zeta か分からなければ https://zeta-ai.io に宛てる(親が別のサイトなら、ブラウザが届けない)
+   */
+  function hostOrigin() {
+    var zeta = /^https:\/\/([a-z0-9-]+\.)*zeta-ai\.io$/;
+    var local = /^http:\/\/127\.0\.0\.1(:\d+)?$/;
+    var ok = function (o) { return zeta.test(o) || (local.test(o) && local.test(location.origin)); };
+    try {
+      if (location.ancestorOrigins && location.ancestorOrigins.length) {
+        var a = location.ancestorOrigins[0];
+        return ok(a) ? a : null;
+      }
+    } catch (e) { /* 使えないブラウザ */ }
+    var r = '';
+    try { r = document.referrer ? new URL(document.referrer).origin : ''; } catch (e) { /* 読めない */ }
+    return ok(r) ? r : 'https://zeta-ai.io';
   }
 
   /** 親のページ側: iframe の中の talklog から受け取った HTML を保存する */
@@ -1170,7 +1258,7 @@
     try {
       var f = new File([pending.html], pending.name, { type: 'text/html' });
       if (navigator.canShare && navigator.canShare({ files: [f] })) {
-        navigator.share({ files: [f], title: pending.name }).then(function () { setState('done', pending.n); }, function () { /* 取り消し */ });
+        navigator.share({ files: [f], title: pending.name }).then(function () { saved(pending); }, function () { /* 取り消し */ });
         return;
       }
     } catch (e) { /* 共有できない */ }
@@ -1245,10 +1333,12 @@
    * 文はページの「利用上の注意」の要点(どちらも yomiyasu で推敲済み。直すときは両方そろえる)。
    * 規約の条項の番号は変わることがあるので、ここには書かない(番号はページと README だけ。2026-11-23 ユーザー指示)
    */
-  var NOTICE_KEY = 'userkit:talklog:notice', NOTICE_VER = '1';
+  var NOTICE_KEY = 'userkit:talklog:notice', NOTICE_VER = '2';
   var NOTICE = [
     'talklog は zeta 公式の機能ではなく、運営の許可や動作の保証は受けていません。',
-    '画面を自動でスクロールし、表示された文を読み取って保存します。zeta が用意していないこの方法が規約に反するかどうかは、運営の判断によります。',
+    '画面を自動でスクロールし、表示された文を読み取って保存します。閉じたインフォボックスも押して開きます。zeta が用意していないこの方法が規約に反するかどうかは、運営の判断によります。',
+    '規約に反すると判断されると、初めての違反でも警告なく永久に利用を止められ、持っているピースも使えなくなることがあります。理由を示されないまま、ほかのアカウントも含めて止められたという報告もあります。止められると困るアカウントでは、使わないことも考えてください。',
+    'talklog を入れていると、使っていないときでも zeta のトーク画面に talklog の部品が加わります。talklog は新しいバージョンに自動で更新されます。',
     '短い間に何度も取り直すと、zeta に負担をかけ、利用の制限につながるおそれがあります。エラーや制限の表示が出たら止めてください。',
     'アンリミテッドモードで生成された扇情的・暴力的な内容を SNS などで共有することは、運営規約で禁止されています。',
     'talklog を使用したことで発生したアカウントの制限などについて、作者は責任を負いかねます。'
@@ -1314,13 +1404,16 @@
     ui.alt.appendChild(sh);
     ui.alt.appendChild(cp);
     var opt = el('div', { class: 'opt' });
-    [['narration', '地の文'], ['info', 'インフォボックス'], ['dream', '夢']].forEach(function (o) {
+    var optList = [['narration', '地の文を入れる'], ['info', 'インフォボックスを入れる'], ['dream', '夢を入れる']];
+    // 前に書き出したことがあるときだけ出す(覚えたキーが無ければ、オンでも最初まで遡る)
+    if (lastList().length) optList.push(['cont', '前回の続きから']);
+    optList.forEach(function (o) {
       var lb = el('label');
       var cb = el('input', { type: 'checkbox' });
       cb.checked = opts[o[0]];
-      cb.addEventListener('change', function () { opts[o[0]] = cb.checked; updatePanel(); });
+      cb.addEventListener('change', function () { opts[o[0]] = cb.checked; optsSave(); updatePanel(); });
       lb.appendChild(cb);
-      lb.appendChild(document.createTextNode(o[1] + 'を入れる'));
+      lb.appendChild(document.createTextNode(o[1]));
       opt.appendChild(lb);
     });
     ui.body = el('div');
@@ -1345,7 +1438,7 @@
     ui.root.appendChild(p);
   }
 
-  var msgOverride = null;
+  var msgOverride = null, doneCont = false;
   function say(text, warn) { msgOverride = { text: text, warn: !!warn }; updatePanel(); }
 
   function setState(s, n) {
@@ -1354,7 +1447,9 @@
     if (s === 'done') {
       msgOverride = gapEvents
         ? { warn: true, text: n + '件を書き出しました。ただし途中で読み飛ばした可能性があります(' + gapEvents + '回)。抜けがないかファイルを確かめ、足りなければ、もう一度ゆっくり遡ってから書き出してください。' }
-        : { text: n + '件を書き出しました。保存したファイルを開いて、いちばん古い発言と新しい発言が入っているか確かめてください。' };
+        : doneCont
+          ? { text: n + '件を書き出しました。前回の書き出しの最後の発言から後の分です。保存したファイルを開いて、前回の最後の発言と新しい発言が入っているか確かめてください。' }
+          : { text: n + '件を書き出しました。保存したファイルを開いて、いちばん古い発言と新しい発言が入っているか確かめてください。' };
       var left = opts.dream ? dreamsLeft() : 0;
       if (left) msgOverride.text += ' 中身を入れていない夢が' + left + '件あります。';
     }
@@ -1379,6 +1474,8 @@
     else if (state === 'sweeping') text = 'いちばん新しい発言まで読み込んでいます…';
     else if (state === 'climbing') text = '上へ遡っています。止めたいときや、zeta の画面にエラーや制限の表示が出たときは「止める」を押してください。';
     else if (state === 'top') text = 'いちばん上まで来ました。「書き出す」を押してください。';
+    else if (state === 'cont') text = '前回の書き出しの最後の発言まで来ました。「書き出す」を押すと、そこから後を書き出します。最初から書き出すときは、「前回の続きから」を外して、もう一度「自動で遡る」を押してください。';
+    else if (state === 'paused') text = CLIMB_CAP + '件を読み込んだので、いったん止めました。続けるときは、もう一度「自動で遡る」を押してください。';
     else if (state === 'exporting') text = '書き出しています…';
     else if (!visNow && chatInFrame()) { text = 'zeta の更新でトークが別の枠に移ったため、このページからはトークを読めません。talklog のページの手順で、ユーザースクリプトを入れて使ってください。'; warn = true; }
     else if (!visNow) { text = 'トークが見つかりません。zeta のトーク画面で開いてください。'; warn = true; }
@@ -1446,13 +1543,16 @@
   /* ------------------------------------------------------------ 起動ボタン(ユーザースクリプト用) */
   function showLauncherIfChat() {
     if (!window.__talklogLauncher) return;
+    var inChat = !!document.querySelector(SEL.block + ',' + SEL.bubble);
+    // トーク画面でないページ(トークが枠の中にある zeta のページ、トークを開いていないページ)には、部品を置かない(1.4.3)。
+    // 一度置いた後は、ほかの画面へ移っても起動ボタンを隠すだけ
+    if (!inChat && !(panelHost && panelHost.isConnected)) return;
     ensureHost();
     if (!ui.launch) {
       ui.launch = el('button', { class: 'launch', title: 'talklog でトークを保存' }, 'talklog');
       ui.launch.addEventListener('click', open);
       ui.root.appendChild(ui.launch);
     }
-    var inChat = !!document.querySelector(SEL.block + ',' + SEL.bubble);
     var panelOpen = ui.panel && ui.panel.style.display !== 'none';
     ui.launch.style.display = inChat && !panelOpen ? '' : 'none';
   }
