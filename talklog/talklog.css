@@ -39,7 +39,11 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 /* ---------- ビューア ---------- */
 .viewer-card { display: flex; flex-direction: column; gap: 14px; }
 .viewer-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.viewer-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+#join-hint { margin-top: -6px; }
 .log-meta h3 { font-size: 17px; }
+.join-report { margin: 6px 0 0; padding: 0 0 0 18px; font-size: 13px; color: var(--muted); }
+.join-report li { margin: 2px 0; }
 .log-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; position: sticky; top: calc(var(--kitbar-h) + 6px); z-index: 2; }
 .log-tools input[type=search] { width: 220px; min-height: 38px; }
 .tools-right { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
@@ -62,7 +66,7 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
   .tools-right { margin-left: 0; }
 }
 @media print {
-  .kitbar, .kit-footer, .log-hero, .steps-card, .viewer-head, .log-tools { display: none !important; }
+  .kitbar, .kit-footer, .log-hero, .steps-card, .viewer-head, #join-hint, .join-report, .log-tools { display: none !important; }
   body { background: #fff; }
   .viewer-card { border: 0; box-shadow: none; padding: 0; }
   .m { break-inside: avoid; }

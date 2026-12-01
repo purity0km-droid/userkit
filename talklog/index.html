@@ -117,7 +117,7 @@
       </div>
       <ul class="limits">
         <li>集められるのは、画面に読み込まれた発言だけです。上まで遡らないと、遡ったところから先しか入りません。</li>
-        <li>前に同じトークを書き出していると、パネルに「前回の続きから」が出ます。オンのままなら、「自動で遡る」は前回の書き出しの最後の発言で止まり、そこから後だけを書き出します。前回までの分は前のファイルにあります。最初から書き出すときは、「前回の続きから」を外してください。</li>
+        <li>前に同じトークを書き出していると、パネルに「前回の続きから」が出ます。オンのままなら、「自動で遡る」は前回の書き出しの最後の発言で止まり、そこから後だけを書き出します。前回までの分は前のファイルにあります。「3. 書き出したログを見る」の「ファイルをつなげる」で、1 つにつなげられます。最初から書き出すときは、「前回の続きから」を外してください。</li>
         <li>「自動で遡る」は 1000 件を読み込むごとに、いったん止まります。続けるときは、もう一度押してください。</li>
         <li>入るのは文字だけで、発言の日時、画像・ボイス・スタンプは入りません。</li>
         <li>再生成した候補は、そのとき表示しているものだけが入ります。</li>
@@ -134,9 +134,14 @@
           <p class="hint">保存した <code>talklog_….html</code> を選ぶと、ここで読めます。検索・テキストでの保存・印刷(PDF)もできます。</p>
           <p class="hint">zeta のトーク画面に近い見た目で読みたいときや、立ち絵つきで自動再生したいときは <a class="link-btn" href="https://purity0km-droid.github.io/log-viewer/" target="_blank" rel="noopener">Talklog Viewer</a>(別のページ)も使えます。</p>
         </div>
-        <button type="button" class="btn btn-primary" id="open-log"><span data-icon="file"></span>ログファイルを開く</button>
+        <div class="viewer-btns">
+          <button type="button" class="btn btn-primary" id="open-log"><span data-icon="file"></span>ログファイルを開く</button>
+          <button type="button" class="btn btn-outline" id="join-log"><span data-icon="link"></span>ファイルをつなげる</button>
+        </div>
       </div>
+      <p class="hint" id="join-hint">「前回の続きから」で書き出したファイルは、前のファイルとまとめて「ファイルをつなげる」で選ぶと、1 つにつなげられます。つなぐのはこのページの中だけで、zeta には触れません。</p>
       <input type="file" id="log-file" accept=".html,.htm,.json,text/html,application/json" hidden>
+      <input type="file" id="join-file" accept=".html,.htm,.json,text/html,application/json" multiple hidden>
       <div id="log-view"></div>
     </section>
   </main>
