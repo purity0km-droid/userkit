@@ -19,6 +19,7 @@
            &bare を付けると親のページでは読み込まない(保存を受け取る側が無いとき)。
   ?scene … frame.pingpong.ai 役の iframe の中の画面。部品の名前の目印は無く、[role=log] の行・.chat・.caption1・
            右寄せのクラスだけを今の zeta と同じ形で置く。&us を付けると collector.js を自動で読み込む(右下に起動ボタン)。
+           &close を付けると、見た夢の札を続けて並ぶ返答と、最新の返答のすぐ前にも付ける(近い札の取りこぼしを確かめる)。
 -->
 <style>
   body { margin: 0; font: 15px/1.6 system-ui, sans-serif; background: #f4f2f7; }
@@ -87,6 +88,8 @@
   const jumpQ = Q.get('jump');
   const JUMP = jumpQ === null ? 0 : (parseInt(jumpQ, 10) || 1000);
   const BASE = 150, H = 150;
+  // &close(?scene と): 見た夢の札を、続けて並ぶ返答(122・124・128。同じ画面に並ぶ)と、最新の返答のすぐ前(146・148。いちばん下で talklog のパネルに隠れやすい所)にも付ける
+  const CLOSE = SCENE && Q.has('close'), CLOSE_AT = [122, 124, 128, 146, 148];
   const CHAR = '黒羽 蓮', CHAR2 = '白石 澪', ME = '水瀬 遥';
   // ---- 会話データ ----
   // ?scene だけの物: 人物の区切り(divider)・画像だけの発言(image)・名前の出ない自分の発言(noName)・名前の無い相手(anon)・
@@ -104,7 +107,8 @@
     // 地の文だけの返答の後ろに、夢のプラグインの札(「のぞく」のボタンか、過去の夢の印。どちらも .caption1)が付くことがある。
     // peek = 見たことのある夢(押すとパネルが開く)、past = 過去の印(開けない)、buy = 最新の返答の見ていない夢(押すとピースで買う)
     else if (SCENE && i % 43 === 11) msgs.push({ id, type: 'narr', text: `第${i}話: 鐘が鳴った。`, dream: i === 11 ? { st: 'peek', pages: [[`夢${i}の一節目。`, `夢${i}の二節目。\n改行のある節。`], [`夢${i}の三節目。`], [`夢${i}の四節目。`, `夢${i}の五節目。`]] } : i === 54 ? { st: 'past' } : null });
-    else if (i % 2 === 0) msgs.push({ id, type: 'char', text: `第${i}話: *本を閉じて* ねえ、聞いてる?`, narr: i % 6 === 0 ? `窓の外で雨が降り出した(${i})。` : null, dream: SCENE && i === 40 ? { st: 'peek', pages: [[`夢${i}は一ページだけ。`]] } : null });
+    else if (i % 2 === 0) msgs.push({ id, type: 'char', text: `第${i}話: *本を閉じて* ねえ、聞いてる?`, narr: i % 6 === 0 ? `窓の外で雨が降り出した(${i})。` : null,
+      dream: SCENE && (i === 40 || (CLOSE && CLOSE_AT.includes(i))) ? { st: 'peek', pages: [[`夢${i}は一ページだけ。`]] } : null });
     else msgs.push({ id, type: 'user', text: i % 10 === 3 ? 'うん' : `第${i}話: うん、聞いてるよ`, noName: SCENE && i % 8 === 1, client: SCENE && i >= BASE - 6 });
   }
   // &userlast: 最後が自分の発言(返答が来なかった)。zeta はその前の返答を「最新の返答」として夢を買わせる
