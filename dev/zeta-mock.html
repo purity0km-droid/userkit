@@ -20,6 +20,8 @@
   ?scene … frame.pingpong.ai 役の iframe の中の画面。部品の名前の目印は無く、[role=log] の行・.chat・.caption1・
            右寄せのクラスだけを今の zeta と同じ形で置く。&us を付けると collector.js を自動で読み込む(右下に起動ボタン)。
            &close を付けると、見た夢の札を続けて並ぶ返答と、最新の返答のすぐ前にも付ける(近い札の取りこぼしを確かめる)。
+           &nols を付けると、枠の中の localStorage を読むと例外になる(サードパーティ Cookie をブロックした Chrome の枠と同じ。
+           talklog 1.4.4 が覚える物を親のページに預けるかを確かめる。?host&nols で枠にも渡る)。
 -->
 <style>
   body { margin: 0; font: 15px/1.6 system-ui, sans-serif; background: #f4f2f7; }
@@ -382,6 +384,10 @@
     window.__talklogAuto = true;
     load();
   };
+  // &nols: 枠の中の localStorage を使えなくする(読むと例外。collector.js を読み込む前に置く)
+  if (SCENE && Q.has('nols')) {
+    Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); } });
+  }
   // ?scene&us: ユーザースクリプトのように自動で読み込む(右下に起動ボタンが出る)
   if (SCENE && Q.has('us')) { document.getElementById('run').hidden = true; load(); }
 })();

@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.4.3';
+  var VER = '1.4.4';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -59,16 +59,43 @@
   /* ------------------------------------------------------------ 集めたもの */
   var blocks = new Map();   // blockKey → { items:[{kind,name,right,body}], idx, local }
   var order = [];           // blockKey の並び(古い→新しい)
+  /*
+   * 覚える物(注意を確かめたこと・選んだ項目・前回の書き出しの終わり)の置き場(1.4.4)。
+   * zeta のトークは別のサイト(frame.pingpong.ai)の枠の中にあり、枠の中では localStorage が使えないことがある(サードパーティ Cookie をブロックしているときなど。
+   * 1.4.3 は開くたびに注意が出て、選んだ項目と前回の終わりも消えていた。2026-12-01 ユーザーの PC の Chrome)。
+   * そこで枠の中では、zeta のページ(zeta-ai.io)で動いている talklog に預ける(memSync・hostMem)。やり取りはパネルを開いてからで、入れているだけでは何も送らない。
+   * ページから返事が無いときは、今までどおり枠の localStorage を試す
+   */
+  var MEM_KEYS = ['userkit:talklog:opts', 'userkit:talklog:last', 'userkit:talklog:notice'];
+  var mem = null;       // ページから受け取った値(キー → 文字列か null)。null のうちは枠の localStorage を使う
+  var memPort = null;   // ページとの通り道(書き込みを送る)
+  var memWait = null;   // 受け取り待ち(パネルを続けて開いても 1 回だけ)
+  function localGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function localSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 覚えられない */ } }
+  function memGet(k) { return mem ? mem[k] : localGet(k); }
+  function memSet(k, v) {
+    if (mem && memPort) {
+      mem[k] = v;
+      try { memPort.postMessage({ type: 'set', key: k, value: v }); return; } catch (e) { mem = null; memPort = null; }
+    }
+    localSet(k, v);
+  }
+
   // 書き出す物の選択。夢は「のぞく」を talklog が押すので、初めは切っておく(1.4.3)。
-  // インフォボックスを外すと、閉じた箱も押して開かない。選んだ物は zeta の枠の localStorage に覚える(読めない端末では毎回この初期値)
+  // インフォボックスを外すと、閉じた箱も押して開かない。選んだ物は上の置き場に覚える(覚えられない端末では毎回この初期値)
   // cont = 前回の続きから(前に書き出したトークは、そこまでで遡るのを止め、そこから後を書き出す。1.4.3)
   var OPTS_KEY = 'userkit:talklog:opts';
-  var opts = { narration: true, info: true, dream: false, cont: true };
-  try {
-    var savedOpts = JSON.parse(localStorage.getItem(OPTS_KEY) || 'null');
-    if (savedOpts) Object.keys(opts).forEach(function (k) { if (typeof savedOpts[k] === 'boolean') opts[k] = savedOpts[k]; });
-  } catch (e) { /* 初期値のまま */ }
-  function optsSave() { try { localStorage.setItem(OPTS_KEY, JSON.stringify(opts)); } catch (e) { /* 覚えられなければ次は初期値 */ } }
+  var OPTS_DEFAULT = { narration: true, info: true, dream: false, cont: true };
+  var opts = {};
+  function optsLoad() {
+    Object.keys(OPTS_DEFAULT).forEach(function (k) { opts[k] = OPTS_DEFAULT[k]; });
+    try {
+      var savedOpts = JSON.parse(memGet(OPTS_KEY) || 'null');
+      if (savedOpts) Object.keys(opts).forEach(function (k) { if (typeof savedOpts[k] === 'boolean') opts[k] = savedOpts[k]; });
+    } catch (e) { /* 初期値のまま */ }
+  }
+  optsLoad();
+  function optsSave() { memSet(OPTS_KEY, JSON.stringify(opts)); }
   // scrollDir: 最後に動いた向き(上 -1 / 下 1)。moveDir: 自動で動かしている間の向き(手で動かしているときは 0)
   var lastFromBottom = null, scrollDir = 0, moveDir = 0, sawBottom = false;
   var infoClicked = typeof WeakSet === 'function' ? new WeakSet() : null;
@@ -967,14 +994,14 @@
     await autoDreams(my);
   }
   /*
-   * 前回の続き(1.4.3): 書き出しに成功したら、新しい方の塊のキーを 5 つ覚える(枠の localStorage。書き出し 30 回分まで)。
+   * 前回の続き(1.4.3): 書き出しに成功したら、新しい方の塊のキーを 5 つ覚える(置き場は memGet・memSet。書き出し 30 回分まで)。
    * 部屋の番号は覚えない。zeta の発言のキー(message-<id>)は部屋をまたいで重ならないので、遡る途中で覚えたキーが出てきたら、そこが前回の終わり。
    * 最後の返答を作り直すとキーが変わるので、5 つのうち見つかったいちばん新しい物を使う
    */
   var LAST_KEY = 'userkit:talklog:last', LAST_KEEP = 5, LAST_MAX = 30;
   var CLIMB_CAP = 1000;   // 自動で遡るは、1 回でこの数の塊を読み込んだら止まる(続けるときはもう一度押す)
   function lastList() {
-    try { var a = JSON.parse(localStorage.getItem(LAST_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+    try { var a = JSON.parse(memGet(LAST_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
   }
   var endSet = null;   // 覚えたキーの集まり(読み直しを避ける。覚え直したら作り直す)
   function lastKeys() {
@@ -999,7 +1026,7 @@
     try {
       var a = lastList().filter(function (e) { return e && Array.isArray(e.k) && e.k.join() !== keys.join(); });
       a.push({ k: keys, t: Date.now() });
-      localStorage.setItem(LAST_KEY, JSON.stringify(a.slice(-LAST_MAX)));
+      memSet(LAST_KEY, JSON.stringify(a.slice(-LAST_MAX)));
     } catch (e) { /* 覚えられなければ、次は最初まで遡る */ }
     endSet = null;
   }
@@ -1234,9 +1261,10 @@
   function hostListen() {
     window.addEventListener('message', function (e) {
       var d = e.data;
-      if (!d || d.talklog !== 'save' || !e.ports || !e.ports[0]) return;
+      if (!d || (d.talklog !== 'save' && d.talklog !== 'mem') || !e.ports || !e.ports[0]) return;
       if (!hostAllowed(e.origin) || !childFrame(e.source)) return;
       var port = e.ports[0];
+      if (d.talklog === 'mem') { hostMem(port); return; }
       port.onmessage = function (ev) {
         var m = ev.data || {};
         if (m.type !== 'save' || typeof m.html !== 'string') return;
@@ -1247,6 +1275,103 @@
       };
       port.postMessage({ type: 'ready', ver: VER });
     });
+  }
+  /**
+   * 親のページ側: 枠の中の talklog の覚える物を、このページの localStorage に預かる(1.4.4)。
+   * 受け付けるのは MEM_KEYS の 3 つで、形の合う値だけ(memValid)。読むだけでは書かない(書くのは枠から set が来たときだけ)。
+   * 前回の終わりの一覧は、ここにある分とつなぎ合わせて書く(zeta を 2 つのタブで開いていても、片方の書き出しの記録を消さない)
+   */
+  function hostMem(port) {
+    var send = function () {
+      var values = {};
+      MEM_KEYS.forEach(function (k) { values[k] = localGet(k); });
+      port.postMessage({ type: 'values', values: values });
+    };
+    port.onmessage = function (ev) {
+      var m = ev.data || {};
+      if (m.type === 'get') { send(); return; }
+      if (m.type !== 'set' || MEM_KEYS.indexOf(m.key) < 0 || !memValid(m.key, m.value)) return;
+      localSet(m.key, m.key === LAST_KEY ? lastMerge(localGet(LAST_KEY), m.value) : m.value);
+    };
+    send();
+  }
+  function memValid(k, v) {
+    if (typeof v !== 'string' || v.length > 65536) return false;
+    if (k === NOTICE_KEY) return /^\d{1,4}$/.test(v);
+    try {
+      var o = JSON.parse(v);
+      if (k === OPTS_KEY) return !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every(function (x) { return typeof o[x] === 'boolean'; });
+      return Array.isArray(o) && o.every(function (e) { return e && Array.isArray(e.k) && e.k.every(function (x) { return typeof x === 'string'; }); });
+    } catch (e) { return false; }
+  }
+  /** 前回の終わりの一覧を 2 つつなぐ(同じキーの組は新しい方。古い順に並べて LAST_MAX 件まで) */
+  function lastMerge(a, b) {
+    var seen = Object.create(null), out = [];
+    [a, b].forEach(function (s) {
+      var list;
+      try { list = JSON.parse(s || '[]'); } catch (e) { list = []; }
+      (Array.isArray(list) ? list : []).forEach(function (e) {
+        if (!e || !Array.isArray(e.k)) return;
+        var id = e.k.join();
+        if (!seen[id] || (+e.t || 0) > (+seen[id].t || 0)) seen[id] = e;
+      });
+    });
+    Object.keys(seen).forEach(function (id) { out.push(seen[id]); });
+    out.sort(function (x, y) { return (+x.t || 0) - (+y.t || 0); });
+    return JSON.stringify(out.slice(-LAST_MAX));
+  }
+  /**
+   * 枠の中: zeta のページの talklog に預けた物を受け取る。パネルを開くたびに取り直す(ほかのタブで書いた分も読む)。
+   * 返事が無ければ(ページ側に talklog が無い、応答が遅いなど)、今回は枠の localStorage を使い、次に開いたときにもう一度つなぐ。
+   * 初めてつないだとき、ページ側が空で、枠の localStorage に前の版で覚えた物があれば、ページ側へ移す
+   */
+  function memSync() {
+    if (!inFrame() || typeof MessageChannel !== 'function') return Promise.resolve();
+    if (memWait) return memWait;
+    memWait = new Promise(function (resolve) {
+      var reuse = memPort, ch = reuse ? null : new MessageChannel();
+      var port = reuse || ch.port1, done = false, tm = 0;
+      var finish = function (values) {
+        if (done) return;
+        done = true;
+        clearTimeout(tm);
+        memWait = null;
+        if (values) {
+          var got = {};
+          memPort = port;
+          MEM_KEYS.forEach(function (k) {
+            var v = typeof values[k] === 'string' ? values[k] : null;
+            var old = reuse ? null : localGet(k);
+            if (v === null && old !== null) {
+              v = old;
+              try { port.postMessage({ type: 'set', key: k, value: v }); } catch (e) { /* 移せなくても読むのはこの値 */ }
+            }
+            got[k] = v;
+          });
+          mem = got;
+          optsLoad();
+          endSet = null;
+        } else {
+          mem = null;
+          memPort = null;
+          try { port.close(); } catch (e) { /* 閉じ済み */ }
+        }
+        resolve();
+      };
+      tm = setTimeout(function () { finish(null); }, 1500);
+      port.onmessage = function (ev) {
+        var d = ev.data || {};
+        if (d.type === 'values' && d.values && typeof d.values === 'object') finish(d.values);
+      };
+      if (reuse) {
+        try { port.postMessage({ type: 'get' }); } catch (e) { finish(null); }
+        return;
+      }
+      var target = hostOrigin();
+      if (!target) { finish(null); return; }
+      try { window.parent.postMessage({ talklog: 'mem', v: 1 }, target, [ch.port2]); } catch (e) { finish(null); }
+    });
+    return memWait;
   }
 
   /*
@@ -1306,7 +1431,7 @@
     'button.b{flex:1;min-height:40px;border-radius:999px;border:1px solid #cdc6fd;background:#fff;color:#5b51c9;font:700 13px/1 inherit;cursor:pointer;padding:0 12px}',
     'button.b:hover{background:#f3f1ff}button.b.pri{background:#6d5dfc;border-color:#6d5dfc;color:#fff}button.b.pri:hover{background:#5b51c9}',
     'button.b:disabled{opacity:.5;cursor:default}',
-    '.opt{display:flex;gap:14px;margin-top:8px;font-size:12px;color:#5b5567}.opt label{display:flex;align-items:center;gap:5px;cursor:pointer}',
+    '.opt{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:12px;color:#5b5567}.opt label{display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}',
     '.note{margin-top:6px;font-size:11px;color:#9a93a8}',
     '.lk{border:0;background:none;padding:0;margin-left:4px;color:#6d5dfc;font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}',
     '.ntc h3{margin:2px 0 6px;font-size:14px;font-weight:700;color:#2c2c2c}',
@@ -1329,7 +1454,7 @@
 
   /*
    * 利用上の注意: 初めてパネルを開いたとき(と注意を書き換えたとき)は、画面を動かす前にこれを出し、「確認して使う」で始める。
-   * 覚えるのは zeta の枠の localStorage(読めない・書けない端末では毎回出す)。パネルの下の「利用上の注意」でいつでも読み直せる。
+   * 覚えるのは memGet・memSet の置き場(覚えられない端末では毎回出す)。パネルの下の「利用上の注意」でいつでも読み直せる。
    * 文はページの「利用上の注意」の要点(どちらも yomiyasu で推敲済み。直すときは両方そろえる)。
    * 規約の条項の番号は変わることがあるので、ここには書かない(番号はページと README だけ。2026-11-23 ユーザー指示)
    */
@@ -1344,8 +1469,8 @@
     'talklog を使用したことで発生したアカウントの制限などについて、作者は責任を負いかねます。'
   ];
   var noticeMode = null;   // 'first'(初めて。確認して使う) / 'back'(読み直し。戻る) / null
-  function noticeOk() { try { return localStorage.getItem(NOTICE_KEY) === NOTICE_VER; } catch (e) { return false; } }
-  function noticeSave() { try { localStorage.setItem(NOTICE_KEY, NOTICE_VER); } catch (e) { /* 覚えられなければ次も出す */ } }
+  function noticeOk() { return memGet(NOTICE_KEY) === NOTICE_VER; }
+  function noticeSave() { memSet(NOTICE_KEY, NOTICE_VER); }   // 覚えられなければ次も出す
   function buildNotice() {
     var box = el('div', { class: 'ntc' });
     box.appendChild(el('h3', null, '使う前に確かめてください'));
@@ -1374,6 +1499,23 @@
     ui.panel.setAttribute('aria-label', mode ? 'talklog 利用上の注意' : 'talklog トーク保存');
   }
 
+  /** 選ぶ項目。開くたびに作り直す(書き出した後に開き直しても「前回の続きから」が出るように。1.4.4) */
+  function renderOpts() {
+    if (!ui || !ui.opt) return;
+    ui.opt.textContent = '';
+    var optList = [['narration', '地の文を入れる'], ['info', 'インフォボックスを入れる'], ['dream', '夢を入れる']];
+    // 前に書き出したことがあるときだけ出す(覚えたキーが無ければ、オンでも最初まで遡る)
+    if (lastList().length) optList.push(['cont', '前回の続きから']);
+    optList.forEach(function (o) {
+      var lb = el('label');
+      var cb = el('input', { type: 'checkbox' });
+      cb.checked = opts[o[0]];
+      cb.addEventListener('change', function () { opts[o[0]] = cb.checked; optsSave(); updatePanel(); });
+      lb.appendChild(cb);
+      lb.appendChild(document.createTextNode(o[1]));
+      ui.opt.appendChild(lb);
+    });
+  }
   function buildPanel() {
     ensureHost();
     if (ui.panel) return;
@@ -1403,19 +1545,8 @@
     cp.addEventListener('click', copyHtml);
     ui.alt.appendChild(sh);
     ui.alt.appendChild(cp);
-    var opt = el('div', { class: 'opt' });
-    var optList = [['narration', '地の文を入れる'], ['info', 'インフォボックスを入れる'], ['dream', '夢を入れる']];
-    // 前に書き出したことがあるときだけ出す(覚えたキーが無ければ、オンでも最初まで遡る)
-    if (lastList().length) optList.push(['cont', '前回の続きから']);
-    optList.forEach(function (o) {
-      var lb = el('label');
-      var cb = el('input', { type: 'checkbox' });
-      cb.checked = opts[o[0]];
-      cb.addEventListener('change', function () { opts[o[0]] = cb.checked; optsSave(); updatePanel(); });
-      lb.appendChild(cb);
-      lb.appendChild(document.createTextNode(o[1]));
-      opt.appendChild(lb);
-    });
+    ui.opt = el('div', { class: 'opt' });
+    renderOpts();
     ui.body = el('div');
     ui.body.appendChild(ui.count);
     ui.body.appendChild(ui.guide);
@@ -1423,7 +1554,7 @@
     ui.body.appendChild(ui.dream);
     ui.body.appendChild(row);
     ui.body.appendChild(ui.alt);
-    ui.body.appendChild(opt);
+    ui.body.appendChild(ui.opt);
     var note = el('div', { class: 'note' }, '読み取った内容はこの端末の中だけで扱い、どこにも送信しません。');
     var lk = el('button', { class: 'lk', type: 'button' }, '利用上の注意');
     lk.addEventListener('click', function () { showNotice('back'); });
@@ -1517,9 +1648,15 @@
     if (timer) { clearInterval(timer); timer = null; }
   }
 
+  var opening = false;
   async function open() {
-    buildPanel();
+    if (opening) return;
+    opening = true;
     hideLauncher();
+    // 枠の中では、覚えた物を zeta のページから受け取ってから開く(ふつうはすぐ。返事が無ければ 1.5 秒で枠の localStorage に切り替える)
+    try { await memSync(); } finally { opening = false; }
+    buildPanel();
+    renderOpts();
     ui.panel.style.display = '';
     // 初めて(か注意を書き換えた後)は、画面を動かす前に利用上の注意を出す
     if (!noticeOk()) { showNotice('first'); return; }
@@ -1553,7 +1690,8 @@
       ui.launch.addEventListener('click', open);
       ui.root.appendChild(ui.launch);
     }
-    var panelOpen = ui.panel && ui.panel.style.display !== 'none';
+    // 開く途中(zeta のページから覚えた物を受け取っている間)も、開いているものとして隠す
+    var panelOpen = opening || (ui.panel && ui.panel.style.display !== 'none');
     ui.launch.style.display = inChat && !panelOpen ? '' : 'none';
   }
   function hideLauncher() { if (ui && ui.launch) ui.launch.style.display = 'none'; }
