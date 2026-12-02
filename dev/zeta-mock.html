@@ -113,26 +113,27 @@
       dream: SCENE && (i === 40 || (CLOSE && CLOSE_AT.includes(i))) ? { st: 'peek', pages: [[`夢${i}は一ページだけ。`]] } : null });
     else msgs.push({ id, type: 'user', text: i % 10 === 3 ? 'うん' : `第${i}話: うん、聞いてるよ`, noName: SCENE && i % 8 === 1, client: SCENE && i >= BASE - 6 });
   }
-  // メッセージのプラグインの 1 行(?scene だけ。1.4.6): 第100話の発言の後ろと第140話の地の文の前に「やり取りの記録」(log、上に mt-2)、第62話の発言の後ろに「届いた知らせ」。
+  // メッセージのプラグインの 1 行(?scene だけ。1.4.6。届いた知らせの中身は 1.4.7): 第100話の発言の後ろと第140話の地の文の前に「やり取りの記録」(log、上に mt-2)、
+  // 第62話・第118話・第144話の発言の後ろに「届いた知らせ」(zeta は返事をして閉じたやり取りの知らせを消すので、残るのは返事をしなかったか進行中のやり取りの物)。
   // 押すとスマホの画面が開く(talklog は押さない。押された回数は __msgOpened)
   if (SCENE) {
     msgs[100].note = { pos: 'after', log: true, text: CHAR + ' · メッセージをやり取りしました' };
     msgs[140].note = { pos: 'before', log: true, text: CHAR + ' · メッセージをやり取りしました' };
     msgs[62].note = { pos: 'after', text: CHAR + ' · メッセージが届きました' };
+    msgs[118].note = { pos: 'after', text: CHAR + ' · メッセージが届きました' };
+    msgs[144].note = { pos: 'after', text: CHAR + ' · メッセージが届きました' };
   }
-  // スマホの画面のやり取り(古い順。1.4.6)。S1 = 第100話の行、S2 = 返事をしなかったやり取り(トークに行が出ない)、S3 = 第140話の行、S4 = 進行中(1.4.6)。
+  // スマホの画面のやり取り(古い順)。S0 = 第62話の知らせ(返事なし)、S1 = 第100話の行、S2 = 第118話の知らせ(返事なし)、S3 = 第140話の行、S4 = 第144話の知らせ(相手から始まった進行中)。
   // 開いた直後は S2 から下だけ(zeta は新しい方から 50 件)。いちばん上までスクロールすると S0・S1 を足す
   const THREAD = [
-    { id: 'S0', b: [['C', 'S0: ずっと前のやり取り'], ['U', 'S0: うん']] },
+    { id: 'S0', b: [['C', 'S0: ずっと前の、返事をしなかったやり取り'], ['C', 'S0: 寝た?']] },
     { id: 'S1', b: [['C', 'S1: 終わった。'], ['C', 'S1: だるいから少し寝るわ。'], ['U', 'S1: 了解、お疲れ様'], ['C', 'S1: 鍵忘れんなよ。']] },
     { id: 'S2', b: [['C', 'S2: 返事のないやり取り']] },
     { id: 'S3', b: [['U', 'S3: 終わった、帰る'], ['C', 'S3: おつ。'], ['C', 'S3: 寄り道すんなよ'], ['U', 'S3: しないわよ\n改行のある文'], ['C', 'S3: さっさと来い']] },
     { id: 'S4', open: true, b: [['C', 'S4: 進行中のやり取り'], ['U', 'S4: はーい']] }
   ];
-  window.__truthMsg = () => ({
-    100: THREAD[1].b.map(([s, t]) => ({ name: s === 'U' ? ME : CHAR, right: s === 'U', text: t })),
-    140: THREAD[3].b.map(([s, t]) => ({ name: s === 'U' ? ME : CHAR, right: s === 'U', text: t }))
-  });
+  const ofThread = (i) => THREAD[i].b.map(([s, t]) => ({ name: s === 'U' ? ME : CHAR, right: s === 'U', text: t }));
+  window.__truthMsg = () => ({ 62: ofThread(0), 100: ofThread(1), 118: ofThread(2), 140: ofThread(3), 144: ofThread(4) });
   // &userlast: 最後が自分の発言(返答が来なかった)。zeta はその前の返答を「最新の返答」として夢を買わせる
   if (SCENE && Q.has('userlast')) msgs.push({ id: 'm' + (1000 + BASE), type: 'user', text: '返答の来なかった発言' });
   if (SCENE) msgs.push({ id: 'pending', type: 'pending', text: '送信中の発言' });

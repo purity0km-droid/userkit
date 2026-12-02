@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.4.6';
+  var VER = '1.4.7';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -927,12 +927,13 @@
     return n;
   }
 
-  /* ------------------------------------------------------------ メッセージの中身(zeta の message プラグイン。1.4.6)
-   * 「名前 · メッセージをやり取りしました」の行を押すと、スマホの画面(data-testid="message-thread-view")に、その人とのやり取りが全部並ぶ
-   * (新しい方から 50 件。上へスクロールすると古い分を足す)。やり取りの区切りは区切り線(role="separator")。
-   * どの区切りがどの行かは画面に出ないので、新しい方から順に対応させる:
-   *   行 = その人の「やり取りしました」の行(トークの並び)。やり取り = 区切りで分けた塊のうち、自分の発言があって、進行中でない物
-   *   (進行中のやり取りの前の区切りには見出しが付く。返事をしなかったやり取りは、zeta がトークに行を出さないので数えない)。
+  /* ------------------------------------------------------------ メッセージの中身(zeta の message プラグイン。1.4.6。届いた知らせは 1.4.7)
+   * メッセージの行を押すか、プラグインの一覧からスマホの画面を開いて相手を選ぶと、その人とのやり取りが全部並ぶ
+   * (data-testid="message-thread-view"。新しい方から 50 件で、上へスクロールすると古い分を足す)。やり取りの区切りは区切り線(role="separator")。
+   * どの区切りがどの行かは画面に出ないので、行の種類ごとに、新しい方から順に対応させる(zeta の message-*.js の作りから):
+   *   「やり取りしました」(log) = 自分の発言があって、進行中でないやり取り。閉じたときに出る行
+   *   「届きました」(log でない) = 相手から始まり、返事をしなかったやり取りか、進行中のやり取り。返事をして閉じると zeta が行を消す
+   *   (進行中のやり取りの前の区切りには見出しが付く。返事をしなかったやり取りの「やり取りしました」(unanswered)は zeta が出さない)。
    * いちばん上の塊は、もっと古い分が続くかもしれないので、スマホの画面がいちばん上で止まっているときだけ使う。
    * talklog は行を押さない。利用者が開いた画面を読むだけ(2026-12-02 ユーザー選択)
    */
@@ -968,8 +969,11 @@
     Object.keys(cnt).forEach(function (k) { if (cnt[k] > n) { n = cnt[k]; best = k; } });
     return best || '自分';
   }
-  /** 「やり取りしました」の行のキー(トークの並び順)。who を渡すとその人の行だけ */
-  function msgLogKeys(who) {
+  /**
+   * 中身を入れられるメッセージの行のキー(トークの並び順)。1 対 1 の行(who のある物)だけ。
+   * who を渡すとその人の行だけ、log を渡すと true =「やり取りしました」・false =「届きました」だけ
+   */
+  function msgLineKeys(who, log) {
     var out = [];
     order.forEach(function (k) {
       var b = blocks.get(k), n = 0;
@@ -977,7 +981,7 @@
       b.items.forEach(function (x) {
         if (!x.note) return;
         var mk = k + '#' + (n++);
-        if (x.log && x.who && (who === undefined || x.who === who)) out.push(mk);
+        if (x.who && (who === undefined || x.who === who) && (log === undefined || !!x.log === log)) out.push(mk);
       });
     });
     return out;
@@ -993,27 +997,38 @@
     if (!atTopNow) msgTopAt = 0;
     else if (!msgTopAt || tv.scrollHeight !== msgTopH) { msgTopAt = Date.now(); msgTopH = tv.scrollHeight; }
     var topOk = atTopNow && msgTopAt && Date.now() - msgTopAt >= MSG_TOP_WAIT;
-    var ss = threadSessions(tv).filter(function (s) { return !s.open && s.bubbles.some(function (b) { return b.right; }); });
-    var lines = msgLogKeys(who), me = myName(), changed = false;
-    for (var j = 1; j <= Math.min(lines.length, ss.length); j++) {
-      var s = ss[ss.length - j], key = lines[lines.length - j];
-      if (s.top && !topOk) continue;
-      var ms = s.bubbles.map(function (b) { return { name: b.right ? me : who, right: b.right, text: b.text }; });
-      var was = msgReads.get(key);
-      if (!was || JSON.stringify(was) !== JSON.stringify(ms)) { msgReads.set(key, ms); changed = true; }
-    }
+    var all = threadSessions(tv).filter(function (s) { return s.bubbles.length; });
+    var mine = function (s) { return s.bubbles.some(function (b) { return b.right; }); };
+    var me = myName(), changed = false;
+    // 「やり取りしました」= 自分の発言があって閉じたやり取り。「届きました」= 相手から始まり、返事をしなかったか進行中のやり取り
+    [[msgLineKeys(who, true), all.filter(function (s) { return !s.open && mine(s); })],
+     [msgLineKeys(who, false), all.filter(function (s) { return !s.bubbles[0].right && (s.open || !mine(s)); })]].forEach(function (pair) {
+      var lines = pair[0], ss = pair[1];
+      for (var j = 1; j <= Math.min(lines.length, ss.length); j++) {
+        var s = ss[ss.length - j], key = lines[lines.length - j];
+        if (s.top && !topOk) continue;
+        var ms = s.bubbles.map(function (b) { return { name: b.right ? me : who, right: b.right, text: b.text }; });
+        var was = msgReads.get(key);
+        if (!was || JSON.stringify(was) !== JSON.stringify(ms)) { msgReads.set(key, ms); changed = true; }
+      }
+    });
     return changed;
   }
-  function msgsLeft() { return msgLogKeys().filter(function (k) { return !msgReads.has(k); }).length; }
+  function msgsLeft() { return msgLineKeys().filter(function (k) { return !msgReads.has(k); }).length; }
   /** 案内の文 */
   function msgGuide() {
-    var all = msgLogKeys();
+    var all = msgLineKeys();
     if (!all.length) return null;
     if (!opts.msg) return { text: 'メッセージのやり取りの中身も保存するときは、下の「メッセージの中身を入れる」をオンにしてください。' };
     var left = all.filter(function (k) { return !msgReads.has(k); }).length;
     if (!left) return null;
-    if (threadView()) return { text: 'スマホの画面のやり取りを読んでいます。古いやり取りはスマホの画面を上へスクロールすると入ります(まだ ' + left + ' 件)。' };
-    return { text: '「〜 · メッセージをやり取りしました」の行を押してスマホの画面を開くと、やり取りの中身も保存します(まだ ' + left + ' 件)。' };
+    var tv = threadView(), who = tv && threadName(tv);
+    if (who) {
+      var here = msgLineKeys(who).filter(function (k) { return !msgReads.has(k); }).length;
+      if (here) return { text: 'スマホの画面のやり取りを読んでいます。古いやり取りはスマホの画面を上へスクロールすると入ります(まだ ' + here + ' 件)。' };
+      return { text: '開いている人とのやり取りは入りました。ほかの人とのやり取りがまだ ' + left + ' 件あります。スマホの画面で、その人とのやり取りを開いてください。' };
+    }
+    return { text: 'メッセージの行を押すか、プラグインの一覧からスマホの画面を開いて相手を選ぶと、やり取りの中身も保存します(まだ ' + left + ' 件)。' };
   }
 
   /* ------------------------------------------------------------ スクロール */
@@ -1221,7 +1236,7 @@
       if (!b) return;
       var noteN = 0;
       b.items.forEach(function (x) {
-        var mk = x.note ? k + '#' + (noteN++) : '';   // メッセージの行のキー(msgLogKeys と同じ数え方)
+        var mk = x.note ? k + '#' + (noteN++) : '';   // メッセージの行のキー(msgLineKeys と同じ数え方)
         // 送った直後の返答(local-reply)が、あとで本番の行に置き直されて二重になったら落とす
         if (b.local && seenMsg[x.name + '|' + x.body]) return;
         // メッセージの行(note)は地の文の形で入れるが、地の文を外しても残す(物語の文ではなく、やり取りがあった印なので)
@@ -1231,7 +1246,7 @@
         if (x.note) {
           o.note = x.note;
           // 読んだやり取りは、行の文のあとに「名前：文」で続け(読む側がメッセージを知らなくても地の文として出る)、messages にもそのまま持たせる
-          var ms = opts.msg && x.log && msgReads.get(mk);
+          var ms = opts.msg && x.who && msgReads.get(mk);
           if (ms) {
             o.body = x.body + '\n\n' + ms.map(function (m) { return m.name + '：' + m.text; }).join('\n');
             o.messages = ms.map(function (m) { return { name: m.name, right: m.right, text: m.text }; });
@@ -1670,8 +1685,8 @@
     ui.opt.textContent = '';
     var optList = [['narration', '地の文を入れる'], ['info', 'インフォボックスを入れる'], ['dream', '夢を入れる']];
     // 前に書き出したことがあるときだけ出す(覚えたキーが無ければ、オンでも最初まで遡る)
-    // メッセージは、トークに「やり取りしました」の行があるときだけ出す(1.4.6。行を見つけたら updatePanel が作り直す)
-    ui.optMsg = opts.msg || msgLogKeys().length > 0;
+    // メッセージは、トークにメッセージの行(1 対 1 の物)があるときだけ出す(1.4.6。行を見つけたら updatePanel が作り直す)
+    ui.optMsg = opts.msg || msgLineKeys().length > 0;
     if (ui.optMsg) optList.splice(3, 0, ['msg', 'メッセージの中身を入れる']);
     if (lastList().length) optList.push(['cont', '前回の続きから']);
     optList.forEach(function (o) {
@@ -1797,7 +1812,7 @@
     var mg = state === 'exporting' || state === 'done' || state === 'savefail' ? null : msgGuide();
     ui.msg.textContent = mg ? mg.text : '';
     ui.msg.style.display = mg ? '' : 'none';
-    if (!ui.optMsg && msgLogKeys().length) renderOpts();
+    if (!ui.optMsg && msgLineKeys().length) renderOpts();
     ui.climb.textContent = state === 'climbing' ? '止める' : '自動で遡る';
     // 遡る前は押せない(1.4.5)。自動で遡る間も押せない(遡る途中で書き出すと、遡り終わりの表示が書き出し後の表示を上書きしていた)
     ui.exp.disabled = state === 'exporting' || state === 'sweeping' || state === 'climbing' || !exportReady();
@@ -1886,7 +1901,7 @@
       chainOf.forEach(function (c) { chains[c] = true; });
       return { blocks: order.length, gaps: gapEvents, chains: Object.keys(chains).length, keys: order.slice(),
         dreams: { read: Array.from(dreams.keys()), tried: Array.from(dreamTried), cards: Array.from(dreamCards.keys()) },
-        msgs: { lines: msgLogKeys(), read: Array.from(msgReads.keys()) } };
+        msgs: { lines: msgLineKeys(), read: Array.from(msgReads.keys()) } };
     }
   };
 
