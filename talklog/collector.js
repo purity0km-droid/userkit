@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.4.4';
+  var VER = '1.4.5';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -1000,6 +1000,25 @@
    */
   var LAST_KEY = 'userkit:talklog:last', LAST_KEEP = 5, LAST_MAX = 30;
   var CLIMB_CAP = 1000;   // 自動で遡るは、1 回でこの数の塊を読み込んだら止まる(続けるときはもう一度押す)
+  /*
+   * 遡る前の書き出しを防ぐ(1.4.5): 「書き出す」は、いちばん上(か前回の書き出しの終わり)まで来るか、「自動で遡る」を押した後でないと押せない。
+   * 手でスクロールしたときは、上の端で TOP_WAIT の間、古い発言が足されなければ、いちばん上とみなす(自動で遡るの終わり方と同じ考え)。
+   * 途中までの書き出し(止めた後・1000 件で止まった後)は、前回の終わりを覚え直さない(次の「前回の続きから」が間を飛ばさないように)
+   */
+  var reachedTop = false, climbed = false, topAt = 0, topH = 0, TOP_WAIT = 6000;
+  /** 書き出す範囲が最初(か前回の終わり)から始まるか */
+  function reachedStart() { return reachedTop || (opts.cont && prevEnd() >= 0) || !scroller(); }
+  function exportReady() { return climbed || reachedStart(); }
+  /** 手でスクロールして、いちばん上に着いたか(idleScan から) */
+  function watchTop() {
+    if (reachedTop || state === 'sweeping' || state === 'climbing' || state === 'exporting') { topAt = 0; return; }
+    var t = scroller();
+    if (!t || !atTop(t)) { topAt = 0; return; }
+    if (!topAt || t.scrollHeight !== topH) { topAt = Date.now(); topH = t.scrollHeight; return; }
+    if (Date.now() - topAt < TOP_WAIT) return;
+    reachedTop = true;
+    if (state === 'ready' || state === 'paused') setState('top'); else updatePanel();
+  }
   function lastList() {
     try { var a = JSON.parse(memGet(LAST_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
   }
@@ -1034,6 +1053,7 @@
   /** 一番上(最初の発言)まで自動で遡る。古い分の読み込みを待ちながら進む */
   async function climbUp() {
     var my = ++runId;
+    climbed = true;
     var t = scroller();
     if (!t) { scan(); return; }
     setState('climbing');
@@ -1061,7 +1081,9 @@
       await autoDreams(my);
     }
     scan();
-    if (my === runId) setState(stop);
+    if (my !== runId) return;
+    if (stop === 'top') reachedTop = true;
+    setState(stop);
   }
   function stopRun() { runId++; setState('ready'); }
 
@@ -1164,6 +1186,7 @@
   }
 
   async function exportNow() {
+    if (!exportReady()) return;
     setState('exporting');
     // 最後に、いちばん下まで一度通って取りこぼしを防ぐ
     if (!sawBottom) await sweepDown();
@@ -1171,7 +1194,7 @@
     var items = collect();
     if (!items.length) { setState('ready'); say('発言が見つかりませんでした。トーク画面で開いているか確かめてください。', true); return; }
     var cont = opts.cont && prevEnd() >= 0;
-    var file = { name: fileName(), html: buildHtml(items, cont), n: items.length, cont: cont, keys: newestKeys() };
+    var file = { name: fileName(), html: buildHtml(items, cont), n: items.length, cont: cont, keys: newestKeys(), partial: !reachedStart() };
     if (!inFrame()) { downloadHtml(file.name, file.html); saved(file); return; }
     // iframe の中ではファイルを保存できないので、親のページ(zeta-ai.io)で動いている talklog に渡す
     if (await saveViaHost(file)) { saved(file); return; }
@@ -1180,8 +1203,10 @@
   }
   /** 保存できたら、次の「前回の続き」のために終わりを覚える(保存できたか分からない「共有」の取り消しでは覚えない) */
   function saved(file) {
-    rememberEnd(file.keys);
+    // 途中までの書き出しでは覚え直さない(覚えると、次の「前回の続きから」がこのファイルの前の間を飛ばす)
+    if (!file.partial) rememberEnd(file.keys);
     doneCont = file.cont;
+    donePartial = file.partial;
     setState('done', file.n);
   }
 
@@ -1569,7 +1594,7 @@
     ui.root.appendChild(p);
   }
 
-  var msgOverride = null, doneCont = false;
+  var msgOverride = null, doneCont = false, donePartial = false;
   function say(text, warn) { msgOverride = { text: text, warn: !!warn }; updatePanel(); }
 
   function setState(s, n) {
@@ -1580,7 +1605,9 @@
         ? { warn: true, text: n + '件を書き出しました。ただし途中で読み飛ばした可能性があります(' + gapEvents + '回)。抜けがないかファイルを確かめ、足りなければ、もう一度ゆっくり遡ってから書き出してください。' }
         : doneCont
           ? { text: n + '件を書き出しました。前回の書き出しの最後の発言から後の分です。保存したファイルを開いて、前回の最後の発言と新しい発言が入っているか確かめてください。' }
-          : { text: n + '件を書き出しました。保存したファイルを開いて、いちばん古い発言と新しい発言が入っているか確かめてください。' };
+          : donePartial
+            ? { text: n + '件を書き出しました。途中で止めたので、読み込んだ所から後の分だけです。次の「前回の続きから」はこのファイルより前に書き出した所から続けます。' }
+            : { text: n + '件を書き出しました。保存したファイルを開いて、いちばん古い発言と新しい発言が入っているか確かめてください。' };
       var left = opts.dream ? dreamsLeft() : 0;
       if (left) msgOverride.text += ' 中身を入れていない夢が' + left + '件あります。';
     }
@@ -1610,7 +1637,10 @@
     else if (state === 'exporting') text = '書き出しています…';
     else if (!visNow && chatInFrame()) { text = 'zeta の更新でトークが別の枠に移ったため、このページからはトークを読めません。talklog のページの手順で、ユーザースクリプトを入れて使ってください。'; warn = true; }
     else if (!visNow) { text = 'トークが見つかりません。zeta のトーク画面で開いてください。'; warn = true; }
-    else text = 'いちばん古い発言まで、ゆっくり上へスクロールしてください(「自動で遡る」でもOK)。終わったら「書き出す」。';
+    else if (opts.cont && prevEnd() >= 0) text = '前回の書き出しの最後の発言まで来ました。「書き出す」を押すと、そこから後を書き出します。';
+    else if (climbed) text = '途中で止めました。続けるときは、もう一度「自動で遡る」を押してください。ここまで読み込んだ分だけを書き出すときは、「書き出す」を押してください。';
+    else if (opts.cont && lastList().length) text = '「自動で遡る」を押すか、手で上へゆっくりスクロールして、前回の書き出しの最後の発言まで戻ってください。戻ると「書き出す」を押せます。';
+    else text = '「自動で遡る」を押すか、手で上へゆっくりスクロールして、いちばん古い発言まで戻ってください。戻ると「書き出す」を押せます。手でスクロールしたときは、上の端で数秒待ってください。';
     ui.guide.textContent = text;
     ui.guide.className = 'guide' + (warn ? ' warn' : '');
     var dg = state === 'exporting' || state === 'done' || state === 'savefail' ? dreamMsg : dreamGuide();
@@ -1618,7 +1648,8 @@
     ui.dream.className = 'guide dream' + (dg && dg.warn ? ' warn' : '');
     ui.dream.style.display = dg ? '' : 'none';
     ui.climb.textContent = state === 'climbing' ? '止める' : '自動で遡る';
-    ui.exp.disabled = state === 'exporting' || state === 'sweeping';
+    // 遡る前は押せない(1.4.5)。自動で遡る間も押せない(遡る途中で書き出すと、遡り終わりの表示が書き出し後の表示を上書きしていた)
+    ui.exp.disabled = state === 'exporting' || state === 'sweeping' || state === 'climbing' || !exportReady();
     ui.climb.disabled = state === 'exporting' || state === 'sweeping';
     ui.alt.style.display = state === 'savefail' ? '' : 'none';
   }
@@ -1633,7 +1664,7 @@
     if (!timer) timer = setInterval(idleScan, 700);
   }
   // 自動で動かしている間は stepBy が重なりを確かめるので、ここでの読み取りは読み飛ばしとして数えない
-  function idleScan() { scan(state === 'sweeping' || state === 'climbing' || state === 'exporting'); }
+  function idleScan() { scan(state === 'sweeping' || state === 'climbing' || state === 'exporting'); watchTop(); }
   var pendingScan = 0;
   function schedule() {
     if (pendingScan) return;

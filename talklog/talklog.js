@@ -42,7 +42,9 @@
    * このページの中だけで行い、zeta には触れない。発言の番号はファイルに入っていない(共有したファイルからアカウントをたどれないように)ので、文で照らし合わせる:
    *   続きのファイルの最初の項目を、それまでにつないだ分の終わりの近く(JOIN_TAIL 件)から探し、そこから先は新しいファイルの中身にする
    *   (前回の最後の返答を作り直していても、新しい方が残る)。続く項目まで一致する長さがいちばん長い所、同じなら後ろの方を選ぶ。
-   * 土台は、最初から書き出したファイル(continued が無い。1.4.2 までは全部これ)のうち、いちばん新しい物。それより後の続きのファイルを保存した順につなぐ。
+   * 保存した順に見ていき、continued の無いファイル(1.4.2 までは全部これ)は中身で見分ける(2026-12-02):
+   *   最初から書き出した物(始まりがつないだ分の始まりと同じ。つながる所が無くても、つないだ分より件数が多い物)は、それまでの分の代わりに土台にする。
+   *   途中から書き出した物(遡る前に書き出した・手で途中から書き出した)は、つないだ分のどこかと 3 件以上重なれば、そこでつなぐ。
    */
   const JOIN_TAIL = 120;
   const joinIn = document.getElementById('join-file');
@@ -83,38 +85,54 @@
     return { name, title: String(data.title || ''), savedAt: String(data.savedAt || ''), tool: String(data.tool || ''), continued: !!data.continued, items: data.items };
   }
   const sameItem = (a, b) => a.kind === b.kind && (a.name || '') === (b.name || '') && !!a.right === !!b.right && a.body === b.body;
-  /** acc の終わりの近くで、next の始まりと重なる位置。無ければ -1 */
-  function joinPoint(acc, next) {
+  /** acc の終わりから tail 件の中で、next の始まりと重なる位置(at。無ければ -1)と、続けて一致した件数(run) */
+  function joinPoint(acc, next, tail) {
     let best = -1, bestRun = 0;
-    for (let i = acc.length - 1; i >= Math.max(0, acc.length - JOIN_TAIL); i--) {
+    for (let i = acc.length - 1; i >= Math.max(0, acc.length - tail); i--) {
       let run = 0;
       while (i + run < acc.length && run < next.length && sameItem(acc[i + run], next[run])) run++;
       if (run > bestRun) { best = i; bestRun = run; }
     }
-    return best;
+    return { at: best, run: bestRun };
   }
   function joinLogs(logs) {
     const titles = [...new Set(logs.map((l) => l.title))];
     if (titles.length > 1) throw new Error(`トーク名が違うファイルが混ざっています（${titles.map((t) => `「${t}」`).join('・')}）。同じトークのファイルだけを選んでください。`);
     const time = (l) => Date.parse(l.savedAt) || 0;
     const sorted = logs.slice().sort((a, b) => time(a) - time(b));
-    let base = -1;
-    sorted.forEach((l, i) => { if (!l.continued) base = i; });
-    if (base < 0) base = 0;
-    const report = [];
-    sorted.slice(0, base).forEach((l) => report.push(`使わなかった: ${l.name}（あとで最初から書き出したファイルに含まれるため）`));
-    let acc = sorted[base].items.slice();
-    report.push(`もとにした: ${sorted[base].name}（${acc.length}件）`);
-    const parts = [{ savedAt: sorted[base].savedAt, tool: sorted[base].tool, n: acc.length }];
-    for (const l of sorted.slice(base + 1)) {
-      const p = joinPoint(acc, l.items);
-      if (p < 0) throw new Error(`「${l.name}」の始まりが、その前のファイルの終わりの近くで見つかりませんでした。「前回の続きから」で書き出したファイルかどうかと、間のファイルが抜けていないかを確かめてください。`);
-      const overlap = acc.length - p;
-      acc = acc.slice(0, p).concat(l.items);
-      report.push(`つなげた: ${l.name}（${l.items.length}件。前のファイルと ${overlap} 件が重なり、重なった所は新しい方を使いました）`);
+    let acc = null, base = null, used = [], report = [], parts = [];
+    // 土台にする(それまでにつないだファイルは使わない)
+    const begin = (l) => {
+      report = used.map((u) => `使わなかった: ${u.name}（あとで最初から書き出した「${l.name}」に含まれるため）`);
+      acc = l.items.slice();
+      base = l;
+      used = [l];
+      report.push(`もとにした: ${l.name}（${acc.length}件）`);
+      parts = [{ savedAt: l.savedAt, tool: l.tool, n: acc.length }];
+    };
+    const append = (l, at, note) => {
+      const overlap = acc.length - at;
+      acc = acc.slice(0, at).concat(l.items);
+      used.push(l);
+      report.push(`つなげた: ${l.name}（${l.items.length}件。前のファイルと ${overlap} 件が重なり、重なった所は新しい方を使いました${note || ''}）`);
       parts.push({ savedAt: l.savedAt, tool: l.tool, n: l.items.length });
+    };
+    for (const l of sorted) {
+      if (!acc) { begin(l); continue; }
+      if (l.continued) {
+        const p = joinPoint(acc, l.items, JOIN_TAIL);
+        if (p.at < 0) throw new Error(`「${l.name}」の始まりが、その前のファイルの終わりの近くで見つかりませんでした。「前回の続きから」で書き出したファイルかどうかと、間のファイルが抜けていないかを確かめてください。`);
+        append(l, p.at);
+        continue;
+      }
+      // 「前回の続きから」の印が無いファイルは、最初から書き出した物か、途中から書き出した物かを中身で見分ける
+      const p = joinPoint(acc, l.items, acc.length);
+      const hit = p.at >= 0 && p.run >= Math.min(3, l.items.length);
+      if (hit && p.at > 0) append(l, p.at, '。途中から書き出したファイルです');
+      else if (hit || l.items.length >= acc.length) begin(l);
+      else throw new Error(`「${l.name}」は、前のファイルとつながる所が見つかりませんでした。途中から書き出したファイルなら、間の発言が抜けています。最初から書き出したファイルなら、それより前に保存したファイルを外して選び直してください。`);
     }
-    return { title: sorted[base].title, savedAt: sorted[sorted.length - 1].savedAt, tool: sorted[base].tool, items: acc, parts, report };
+    return { title: base.title, savedAt: sorted[sorted.length - 1].savedAt, tool: base.tool, items: acc, parts, report };
   }
   /** ビューアで見せる形(parseLog と同じ。夢は地の文として出る) */
   function viewItem(x) {
