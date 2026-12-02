@@ -147,9 +147,32 @@
       <input type="file" id="join-file" accept=".html,.htm,.json,text/html,application/json" multiple hidden>
       <div id="log-view"></div>
     </section>
+
+    <section class="panel fix-card" id="fix">
+      <div class="viewer-head">
+        <div>
+          <h2>4. 書き出したログを直す</h2>
+          <p class="hint">書き出したファイルの打ち間違いを、このページの中で直します。zeta には触れません。行頭の「•」や、片方だけの「*」など、直したほうがよさそうな所がある発言を探して並べます。</p>
+        </div>
+        <div class="viewer-btns">
+          <button type="button" class="btn btn-primary" id="fix-open"><span data-icon="edit"></span>直すファイルを開く</button>
+        </div>
+      </div>
+      <ul class="limits">
+        <li>直した所はこのブラウザに覚えます。あとで書き出し直したファイルを開くと、覚えた直しを同じ発言にもう一度当てます。発言は元の本文で見分けるので、並びが変わっても当たります。zeta で発言を書き直したときは当たりません。</li>
+        <li>覚える記録はトーク名ごとに分かれます。同じトーク名で部屋が違うときは、「新しい記録」で分けてください。ファイルを開いたときは、いちばん多く当たる記録を使います。</li>
+        <li>「直したファイルを保存」は元のファイル名に「_直した」を付けて保存します。元のファイルは書き換えません。直したファイルもここで開き直したり「ファイルをつなげる」でつなげたりできます。</li>
+        <li>「ファイルをつなげる」でつなげた結果は、「このまま直す」でそのまま直せます。</li>
+        <li>覚えた直しはこの端末のこのブラウザの中にだけあります。ほかの端末に移すときや控えを取るときは、「記録を書き出す」で保存してください。</li>
+      </ul>
+      <input type="file" id="fix-file" accept=".html,.htm,.json,text/html,application/json" hidden>
+      <div id="fix-view"></div>
+    </section>
   </main>
 
   <script src="../assets/kit.js"></script>
   <script src="talklog.js"></script>
+  <script src="fixcore.js"></script>
+  <script src="fix.js"></script>
 </body>
 </html>

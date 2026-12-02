@@ -63,17 +63,20 @@
       for (const f of files) logs.push(readRaw(await f.text(), f.name));
       const j = joinLogs(logs);
       const log = { title: j.title, savedAt: j.savedAt, items: j.items.map(viewItem) };
+      const name = `talklog_${U.safeName(j.title, 'talk').slice(0, 30)}_${U.stamp(new Date(j.savedAt))}_つなげた.html`;
+      const data = { app: 'talklog', version: 1, tool: j.tool, title: j.title, savedAt: j.savedAt, joined: j.parts, items: j.items };
       showLog(log, {
         report: j.report,
-        save: () => U.download(`talklog_${U.safeName(j.title, 'talk').slice(0, 30)}_${U.stamp(new Date(j.savedAt))}_つなげた.html`, fileHtml(j), 'text/html;charset=utf-8')
+        save: () => U.download(name, fileHtml(data), 'text/html;charset=utf-8'),
+        fix: () => window.TalklogFix.open({ name, data })
       });
     } catch (e) {
       view.replaceChildren(h('p.field-error', e.message));
     }
   });
 
-  /** つなげるために、talklog の書き出しをそのまま読む(夢の中身などの項目も落とさない) */
-  function readRaw(text, name) {
+  /** talklog の書き出しの JSON をそのまま読む(夢の中身などの項目も落とさない)。what = 「つなげられる」「直せる」 */
+  function readData(text, name, what) {
     const t = text.trim();
     let data = null;
     try {
@@ -84,11 +87,18 @@
       }
     } catch (e) { data = null; }
     if (!data || data.app !== 'talklog' || !Array.isArray(data.items) || !data.items.length) {
-      throw new Error(`「${name}」は、つなげられるファイルではありません。talklog で書き出したファイルを選んでください。`);
+      throw new Error(`「${name}」は、${what || 'つなげられる'}ファイルではありません。talklog で書き出したファイルを選んでください。`);
     }
+    return data;
+  }
+  /** つなげるために読む */
+  function readRaw(text, name) {
+    const data = readData(text, name);
     return { name, title: String(data.title || ''), savedAt: String(data.savedAt || ''), tool: String(data.tool || ''), continued: !!data.continued, items: data.items };
   }
-  const sameItem = (a, b) => a.kind === b.kind && (a.name || '') === (b.name || '') && !!a.right === !!b.right && a.body === b.body;
+  // 照らし合わせる本文。「4. 書き出したログを直す」で直した項目は、直す前の本文(unedited)で照らす(直したファイルもつなげられるように)
+  const origBody = (x) => (x.unedited && typeof x.unedited.body === 'string' ? x.unedited.body : x.body);
+  const sameItem = (a, b) => a.kind === b.kind && (a.name || '') === (b.name || '') && !!a.right === !!b.right && origBody(a) === origBody(b);
   /**
    * acc の終わりから tail 件の中で、next の始まりと重なる位置(at = acc の番号。無ければ -1)と、続けて一致した件数(run)。
    * 夢とメッセージの行は飛ばして、発言と地の文だけで照らす
@@ -131,7 +141,7 @@
    * 戻り値の carried は古い方から入れた夢と、中身のあるメッセージの行(報告に数える)
    */
   function carryExtras(old, neu) {
-    const key = (x) => [x.kind, x.name || '', x.right ? 1 : 0, x.body].join('\u0001');
+    const key = (x) => [x.kind, x.name || '', x.right ? 1 : 0, origBody(x)].join('\u0001');
     const oc = coreIdx(old), nc = coreIdx(neu);
     const pair = matchSeq(oc.map((i) => key(old[i])), nc.map((i) => key(neu[i])));
     const back = new Map();   // neu の core の番号 → old の core の番号(先頭の前は -1)
@@ -149,7 +159,7 @@
       return runs;
     };
     const oldRuns = runsOf(old), newRuns = runsOf(neu);
-    const id = (x) => (x.dream ? 'd' + (x.dream.title || '') : 'n' + String(x.body).split('\n')[0]);
+    const id = (x) => (x.dream ? 'd' + (x.dream.title || '') : 'n' + String(origBody(x)).split('\n')[0]);
     const hasMsg = (x) => Array.isArray(x.messages) && x.messages.length > 0;
     const carried = [];
     const mergeRun = (from, into) => {
@@ -257,10 +267,12 @@
     return { kind: ['speech', 'narration', 'info'].includes(x.kind) ? x.kind : 'speech', name: s(x.name), right: !!x.right, body: s(x.body) };
   }
   /**
-   * つないだログを、collector.js の buildHtml と同じ形のファイルにする(Talklog Viewer・usermovie・userhome がそのまま読む)。
-   * tool は土台のファイルの版(Talklog Viewer は 1.2.0 の読み違いだけを版で直すため)。parts に元のファイルの保存日時・版・件数
+   * つないだログ・直したログを、collector.js の buildHtml と同じ形のファイルにする(Talklog Viewer・usermovie・userhome がそのまま読む)。
+   * data = JSON の中身そのもの(app・version・tool・title・savedAt・items と、つないだら joined・直したら edited)。
+   * つないだ物の tool は土台のファイルの版(Talklog Viewer は 1.2.0 の読み違いだけを版で直すため)。joined に元のファイルの保存日時・版・件数
    */
-  function fileHtml(j) {
+  function fileHtml(data) {
+    const j = data;
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const lineHtml = (body) => String(body).split('\n').map((l) => {
       l = l.trim();
@@ -276,7 +288,7 @@
       return '<div class="m ' + cls + '">' + (x.name && x.kind !== 'narration' ? '<div class="nm">' + esc(x.name) + '</div>' : '') +
         '<div class="bb">' + lineHtml(phone ? String(x.body).split('\n')[0] : x.body) + '</div>' + phone + '</div>';
     }).join('\n');
-    const data = JSON.stringify({ app: 'talklog', version: 1, tool: j.tool, title: j.title, savedAt: j.savedAt, joined: j.parts, items: j.items }).replace(/</g, '\\u003c');
+    const json = JSON.stringify(j).replace(/</g, '\\u003c');
     const css = [
       ':root{--bg:#f5f7fb;--them:#fff;--me:#e9e6ff;--line:#e6e3fa;--text:#2c2c2c;--muted:#6b6478;--accent:#6d5dfc}',
       '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.75 "Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,sans-serif}',
@@ -299,13 +311,17 @@
       'footer{margin-top:40px;font-size:11.5px;color:var(--muted);text-align:center}',
       '@media print{body{background:#fff}.m{break-inside:avoid}}'
     ].join('\n');
-    const when = new Date(j.savedAt);
+    // 見出しの下の 1 行(書き出し: collector.js と同じ ／ つないだ物 ／ 直した数)
+    const when = new Date(j.savedAt), at = isNaN(when) ? '' : when.toLocaleString('ja-JP');
+    let meta = Array.isArray(j.joined) ? `最後の書き出し: ${at} ／ ${j.items.length}件 ／ ${j.joined.length}個のファイルをつなげた`
+      : `書き出し: ${at} ／ ${j.items.length}件` + (j.continued ? ' ／ 前回の書き出しの続きから' : '');
+    if (j.edited) meta += ` ／ ${j.edited.n}件を直した`;
     return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(j.title) + ' — talklog</title><style>' + css + '</style></head><body><div class="wrap">' +
-      '<header><h1>' + esc(j.title) + '</h1><div class="meta">最後の書き出し: ' + esc(isNaN(when) ? '' : when.toLocaleString('ja-JP')) + ' ／ ' + j.items.length + '件 ／ ' + j.parts.length + '個のファイルをつなげた</div></header>' +
+      '<header><h1>' + esc(j.title) + '</h1><div class="meta">' + esc(meta) + '</div></header>' +
       rows +
       '<footer>talklog で保存したトークです(zeta非公式ツール)。発言の日時は保存されません。</footer>' +
-      '</div><script type="application/json" id="talklog-data">' + data + '</' + 'script></body></html>';
+      '</div><script type="application/json" id="talklog-data">' + json + '</' + 'script></body></html>';
   }
 
   /** talklog の書き出し(HTML/JSON)を読む。ほかのツールの chatlog 形式も読めるようにしておく */
@@ -408,6 +424,7 @@
         count,
         h('span.tools-right',
           extra && h('button.btn.btn-primary.btn-sm', { type: 'button', onclick: extra.save }, icon('download'), '1つのファイルに保存'),
+          extra && extra.fix && h('button.btn.btn-outline.btn-sm', { type: 'button', onclick: extra.fix }, icon('edit'), 'このまま直す'),
           h('button.btn.btn-outline.btn-sm', { type: 'button', onclick: () => U.copyText(toText(log, filtered())) }, icon('copy'), 'コピー'),
           h('button.btn.btn-outline.btn-sm', { type: 'button', onclick: () => U.download(`${U.safeName(log.title, 'talk')}.txt`, toText(log, filtered()), 'text/plain;charset=utf-8') }, icon('download'), 'テキストで保存'),
           h('button.btn.btn-outline.btn-sm', { type: 'button', onclick: () => window.print() }, icon('file'), '印刷・PDF'))),
@@ -415,4 +432,7 @@
     draw();
     view.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+
+  // 「4. 書き出したログを直す」(fix.js)と分け合う物
+  window.TalklogPage = { readData, fileHtml, bodyNodes };
 })();
