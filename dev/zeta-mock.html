@@ -113,6 +113,26 @@
       dream: SCENE && (i === 40 || (CLOSE && CLOSE_AT.includes(i))) ? { st: 'peek', pages: [[`夢${i}は一ページだけ。`]] } : null });
     else msgs.push({ id, type: 'user', text: i % 10 === 3 ? 'うん' : `第${i}話: うん、聞いてるよ`, noName: SCENE && i % 8 === 1, client: SCENE && i >= BASE - 6 });
   }
+  // メッセージのプラグインの 1 行(?scene だけ。1.4.6): 第100話の発言の後ろと第140話の地の文の前に「やり取りの記録」(log、上に mt-2)、第62話の発言の後ろに「届いた知らせ」。
+  // 押すとスマホの画面が開く(talklog は押さない。押された回数は __msgOpened)
+  if (SCENE) {
+    msgs[100].note = { pos: 'after', log: true, text: CHAR + ' · メッセージをやり取りしました' };
+    msgs[140].note = { pos: 'before', log: true, text: CHAR + ' · メッセージをやり取りしました' };
+    msgs[62].note = { pos: 'after', text: CHAR + ' · メッセージが届きました' };
+  }
+  // スマホの画面のやり取り(古い順。1.4.6)。S1 = 第100話の行、S2 = 返事をしなかったやり取り(トークに行が出ない)、S3 = 第140話の行、S4 = 進行中(1.4.6)。
+  // 開いた直後は S2 から下だけ(zeta は新しい方から 50 件)。いちばん上までスクロールすると S0・S1 を足す
+  const THREAD = [
+    { id: 'S0', b: [['C', 'S0: ずっと前のやり取り'], ['U', 'S0: うん']] },
+    { id: 'S1', b: [['C', 'S1: 終わった。'], ['C', 'S1: だるいから少し寝るわ。'], ['U', 'S1: 了解、お疲れ様'], ['C', 'S1: 鍵忘れんなよ。']] },
+    { id: 'S2', b: [['C', 'S2: 返事のないやり取り']] },
+    { id: 'S3', b: [['U', 'S3: 終わった、帰る'], ['C', 'S3: おつ。'], ['C', 'S3: 寄り道すんなよ'], ['U', 'S3: しないわよ\n改行のある文'], ['C', 'S3: さっさと来い']] },
+    { id: 'S4', open: true, b: [['C', 'S4: 進行中のやり取り'], ['U', 'S4: はーい']] }
+  ];
+  window.__truthMsg = () => ({
+    100: THREAD[1].b.map(([s, t]) => ({ name: s === 'U' ? ME : CHAR, right: s === 'U', text: t })),
+    140: THREAD[3].b.map(([s, t]) => ({ name: s === 'U' ? ME : CHAR, right: s === 'U', text: t }))
+  });
   // &userlast: 最後が自分の発言(返答が来なかった)。zeta はその前の返答を「最新の返答」として夢を買わせる
   if (SCENE && Q.has('userlast')) msgs.push({ id: 'm' + (1000 + BASE), type: 'user', text: '返答の来なかった発言' });
   if (SCENE) msgs.push({ id: 'pending', type: 'pending', text: '送信中の発言' });
@@ -122,8 +142,10 @@
   // ---- 正解(書き出されるべき内容) ----
   window.__truth = () => {
     const out = [];
+    const note = (m) => ({ kind: 'narration', name: '', right: false, body: m.note.text, note: 'message' });
     for (const m of msgs) {
       if (m.type === 'dice' || m.type === 'divider' || m.type === 'image' || m.type === 'pending') continue;
+      if (m.note && m.note.pos === 'before') out.push(note(m));
       if (m.type === 'user') out.push({ kind: 'speech', name: m.noName ? '' : ME, right: true, body: m.text });
       if (m.type === 'narr') out.push({ kind: 'narration', name: '', right: false, body: m.text });
       if (m.type === 'char') {
@@ -133,12 +155,14 @@
       if (m.type === 'multi') for (const [who, t] of m.parts) out.push(who === 'narr' ? { kind: 'narration', name: '', right: false, body: t } : { kind: 'speech', name: who, right: false, body: t });
       if (m.type === 'info') out.push({ kind: 'info', name: 'インフォボックス', right: false, body: m.rows.map(([a, b]) => a + '：' + b).concat(['【' + m.person[0] + '】'], m.person[1].map(([a, b]) => a + '：' + b)).join('\n') });
       if (m.type === 'cands') out.push({ kind: 'speech', name: CHAR, right: false, body: m.cands[m.active] });
+      if (m.note && m.note.pos === 'after') out.push(note(m));
       // 夢は見たことのある物(と、買った最新の夢)だけ。「☾〜の夢」の行と空行で区切った段落の地の文として、その返答の後ろに入る(1.4.0 から dream にページの区切り)
       if (m.dream && (m.dream.st === 'peek' || m.dream.bought)) out.push({ kind: 'narration', name: '', right: false, body: '☾' + CHAR + 'の夢\n\n' + m.dream.pages.flat().join('\n\n'), dream: { title: CHAR + 'の夢', pages: m.dream.pages } });
     }
     return out;
   };
   window.__dreamBought = 0;   // 最新の返答の夢をピースで買った回数(talklog が自分で押していないかを確かめる)
+  window.__msgOpened = 0;   // メッセージの行が押された回数(talklog は押さないので 0 のまま)
   window.__dreamOffscreen = 0;   // 画面(スクロール欄)の外にある札の「のぞく」が押された回数
 
   // ---- DOM(Reactのように、同じidの要素は描き直しても使い回す) ----
@@ -190,6 +214,47 @@
     E('span', 'min-w-0 flex-1 truncate', CHAR + 'の夢'),
     d.st === 'past' ? E('span', 'shrink-0 caption1 text-gray-500', '過去の夢')
       : (() => { const b = E('button', 'shrink-0 rounded-full bg-white/5 px-3 py-1 caption1 text-indigo-200', 'のぞく'); b.type = 'button'; b.onclick = () => { const r = b.getBoundingClientRect(), L = document.getElementById('list').getBoundingClientRect(); if (r.top < L.top || r.bottom > L.bottom) window.__dreamOffscreen++; openDream(d); }; return b; })());
+  // スマホの画面(zeta の message プラグインの層。1.4.6)。見出しの名前・message-thread-view・区切り線(role=separator。進行中の前は見出しつき)・data-sender の吹き出し。
+  // 開いた直後は S2 から下で、いちばん下を見せる。いちばん上(48px 未満)までスクロールすると、少し待って S0・S1 を上に足す
+  function openPhone() {
+    if (document.querySelector('[data-testid="message-phone-shell"]')) return;
+    let from = 2;
+    const tv = E('div', 'flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-3 py-4');
+    tv.setAttribute('data-testid', 'message-thread-view');
+    tv.style.cssText = 'height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:12px;background:#18181b';
+    const sep = (s) => { const d = s.open ? E('div', 'my-4 flex shrink-0 items-center gap-2', E('span', 'h-px flex-1'), E('span', 'caption2 text-white/60', '新しい会話'), E('span', 'h-px flex-1'))
+      : E('div', 'my-4 h-px shrink-0'); d.setAttribute('role', 'separator'); d.setAttribute('aria-label', '新しい会話'); d.style.cssText = 'border-top:1px solid #555;min-height:1px'; return d; };
+    const bubble = ([s, t]) => { const w = E('div', 'flex w-full items-end gap-1 ' + (s === 'U' ? 'justify-end' : 'justify-start'), E('div', 'relative max-w-[75%]', (() => { const p = E('p', 'rounded-[18px] px-3.5 py-2 body2 whitespace-pre-wrap', t); p.style.cssText = 'margin:0;padding:6px 12px;border-radius:16px;white-space:pre-wrap;color:#fff;background:' + (s === 'U' ? '#0A84FF' : '#2C2C2E'); return p; })()));
+      w.setAttribute('data-sender', s === 'U' ? 'USER' : 'CHARACTER'); w.style.cssText = 'display:flex;justify-content:' + (s === 'U' ? 'flex-end' : 'flex-start'); return w; };
+    const render = () => {
+      const kids = [];
+      THREAD.slice(from).forEach((s, i) => {
+        if (i > 0) kids.push(sep(s));
+        // 同じ人の続く吹き出しを 1 つの塊に(zeta と同じ)
+        let g = null, last = '';
+        s.b.forEach((b) => { if (!g || last !== b[0]) { g = E('div', 'flex flex-col gap-0.5'); kids.push(g); last = b[0]; } g.append(bubble(b)); });
+      });
+      tv.replaceChildren(...kids);
+    };
+    render();
+    let loading = false;
+    tv.addEventListener('scroll', () => {
+      if (from === 0 || loading || tv.scrollTop >= 48) return;
+      loading = true;
+      const ld = E('p', 'shrink-0 py-1 text-center caption1 text-white/40', '読み込み中'); tv.prepend(ld);
+      setTimeout(() => { const h = tv.scrollHeight, top = tv.scrollTop; from = 0; render(); tv.scrollTop = top + (tv.scrollHeight - h); loading = false; }, 400);
+    });
+    const head = E('div', 'relative flex shrink-0 items-center justify-center px-12 pt-1 pb-3',
+      E('div', 'flex min-w-0 flex-col items-center gap-1', E('p', 'w-full truncate text-center caption1 font-semibold text-white', CHAR)),
+      (() => { const x = E('button', 'absolute right-2', '×'); x.type = 'button'; x.onclick = () => shell.remove(); return x; })());
+    const box = E('div', 'phone-box', head, tv);
+    box.style.cssText = 'position:fixed;left:50%;top:40px;transform:translateX(-50%);width:340px;background:#18181b;border-radius:20px;padding:8px;z-index:50';
+    const shell = E('div', 'pointer-events-none relative flex size-full min-h-0 flex-col', box);
+    shell.setAttribute('data-testid', 'message-phone-shell');
+    document.body.append(shell);
+    requestAnimationFrame(() => { tv.scrollTop = tv.scrollHeight; });
+  }
+  window.__openPhone = () => { window.__msgOpened++; openPhone(); };   // 確かめ用(行が画面の外でも、利用者が押したのと同じに開く)
   // 夢のパネル(zeta では画面に重ねる層)。開くまで少し待ち、ページは 1 枚ずつ。めくると番号が先に変わり、前のページが消えてから次のページが出る
   function openDream(d) {
     if (document.querySelector('.dream-layer')) return;
@@ -261,11 +326,15 @@
     row.setAttribute('data-key', key);
     const op = E('div', 'relative flex flex-col');
     if (m.type !== 'cands' && m.type !== 'divider' && m.type !== 'pending') op.id = 'message-' + m.id;
+    // メッセージのプラグインの行(zeta と同じ class。中は印の svg と文)
+    const sNote = (n) => { const b = E('button', 'flex w-full items-center justify-center gap-1 py-1 text-center caption2 text-gray-400' + (n.log ? ' mt-2' : ''), E('svg', 'size-3.5'), n.text); b.type = 'button'; b.onclick = () => { window.__msgOpened++; openPhone(); }; return b; };
+    if (m.note && m.note.pos === 'before') op.append(sNote(m.note));
     if (m.type === 'user' || m.type === 'pending') op.append(sRight(m.noName ? '' : ME, m.text));
     if (m.type === 'char') { op.append(sLeft(m.anon ? '' : CHAR, m.text)); if (m.narr) op.append(sNarr(m.narr)); }
     if (m.type === 'narr') op.append(sNarr(m.text, true));
     if (m.type === 'multi') for (const [who, t] of m.parts) op.append(who === 'narr' ? sNarr(t) : sLeft(who, t));
     if (m.type === 'info') op.append(sInfo(m));
+    if (m.note && m.note.pos === 'after') op.append(sNote(m.note));
     if (m.dream) op.append(sDream(m.dream));
     if (m.type === 'dice') op.append(E('div', 'flex flex-row px-2', E('span', 'body14', '🎲 4')));   // プラグインの表示(文の箱が無い)
     if (m.type === 'image') op.append(E('div', 'flex flex-row justify-end pr-2 pb-2', E('div', 'mt-1 overflow-hidden rounded-xl bg-gray-sub1', E('img', 'size-full object-cover'))));

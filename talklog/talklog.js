@@ -153,9 +153,11 @@
       return '<p' + (action ? ' class="act"' : '') + '>' + x + '</p>';
     }).filter(Boolean).join('');
     const rows = j.items.map((x) => {
-      const cls = x.dream ? 'nar dream' : x.kind === 'narration' ? 'nar' : x.kind === 'info' ? 'info' : (x.right ? 'me' : 'them');
+      const cls = x.dream ? 'nar dream' : x.note ? 'nar note' : x.kind === 'narration' ? 'nar' : x.kind === 'info' ? 'info' : (x.right ? 'me' : 'them');
+      const phone = Array.isArray(x.messages) && x.messages.length ? '<div class="ph">' + x.messages.map((m) =>
+        '<p class="pb ' + (m.right ? 'r' : 'l') + '">' + esc(m.text) + '</p>').join('') + '</div>' : '';
       return '<div class="m ' + cls + '">' + (x.name && x.kind !== 'narration' ? '<div class="nm">' + esc(x.name) + '</div>' : '') +
-        '<div class="bb">' + lineHtml(x.body) + '</div></div>';
+        '<div class="bb">' + lineHtml(phone ? String(x.body).split('\n')[0] : x.body) + '</div>' + phone + '</div>';
     }).join('\n');
     const data = JSON.stringify({ app: 'talklog', version: 1, tool: j.tool, title: j.title, savedAt: j.savedAt, joined: j.parts, items: j.items }).replace(/</g, '\\u003c');
     const css = [
@@ -172,6 +174,10 @@
       '.bb p{margin:3px 0}.bb p.act,.nar p{color:var(--muted);font-style:italic}',
       '.m.nar{max-width:100%;margin:14px 6%;align-items:stretch}.nar .bb{background:transparent;border:0;border-left:3px solid var(--line);border-radius:0;padding:4px 14px}',
       '.dream .bb{border-left-color:#b9b0f7}.dream .bb p{font-style:normal}.dream .bb p:first-child{color:var(--accent);font-weight:700}',
+      '.note .bb{border-left:0;text-align:center;font-size:12.5px}.note .bb p{font-style:normal}',
+      '.ph{display:flex;flex-direction:column;gap:4px;width:min(360px,100%);margin:4px auto 0;padding:10px 12px;border-radius:18px;background:#ecebf3}',
+      '.ph .pb{margin:0;padding:6px 12px;border-radius:16px;max-width:80%;font-size:13.5px;line-height:1.55;font-style:normal;white-space:pre-wrap;overflow-wrap:anywhere}',
+      '.ph .pb.l{align-self:flex-start;background:#fff;border:1px solid var(--line);color:var(--text)}.ph .pb.r{align-self:flex-end;background:#0a84ff;color:#fff}',
       '.m.info{max-width:100%;align-items:stretch}.info .nm{color:var(--accent)}.info .bb{background:#f3f1ff;border-style:dashed;font-size:13.5px}',
       'footer{margin-top:40px;font-size:11.5px;color:var(--muted);text-align:center}',
       '@media print{body{background:#fff}.m{break-inside:avoid}}'

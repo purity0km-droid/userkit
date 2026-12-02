@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.4.5';
+  var VER = '1.4.6';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -85,7 +85,8 @@
   // インフォボックスを外すと、閉じた箱も押して開かない。選んだ物は上の置き場に覚える(覚えられない端末では毎回この初期値)
   // cont = 前回の続きから(前に書き出したトークは、そこまでで遡るのを止め、そこから後を書き出す。1.4.3)
   var OPTS_KEY = 'userkit:talklog:opts';
-  var OPTS_DEFAULT = { narration: true, info: true, dream: false, cont: true };
+  // msg = メッセージの中身(利用者が開いたスマホの画面を読む。1.4.6)。夢と同じく初めはオフ
+  var OPTS_DEFAULT = { narration: true, info: true, dream: false, msg: false, cont: true };
   var opts = {};
   function optsLoad() {
     Object.keys(OPTS_DEFAULT).forEach(function (k) { opts[k] = OPTS_DEFAULT[k]; });
@@ -307,13 +308,41 @@
     if (box && row.contains(box) && box !== row) return box;
     return ownFrame(c, row, others);
   }
+  /*
+   * zeta の「メッセージ」プラグインの 1 行(1.4.6): 「名前 · メッセージをやり取りしました」(やり取りの記録)や、届いた知らせ(返事をすると消える)。
+   * 文の箱の外にある、中央寄せの小さな灰色の字(caption2・text-gray-400・justify-center)で、先頭に吹き出しの印(svg)が付く。
+   * 1 対 1 は「名前 · 文」の形。3 人以上は zeta の訳文の形が違うので、「·」では見分けない。
+   * 押すとスマホの画面が開いて zeta から中身を読み込むので、押さずに行の文だけを地の文として入れる(2026-12-02 ユーザー選択)
+   */
+  var MSG_LINE = '.caption2.text-gray-400.justify-center';
+  function msgLines(row) {
+    var all = row.querySelectorAll(MSG_LINE), out = [];
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i], t = msgLineText(el), icon = false;
+      if (!t || t.length > 80 || el.closest(SEL.text) || el.querySelector(SEL.text)) continue;
+      for (var c = el.firstElementChild; c; c = c.nextElementSibling) if (c.tagName.toLowerCase() === 'svg') { icon = true; break; }
+      if (icon) out.push(el);
+    }
+    return out;
+  }
+  function msgLineText(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
   function readRow(row) {
     var texts = topTexts(row);
     var items = [], boxes = [];
     var plain = texts.filter(function (c) { return !isInfoLine(c); });
-    for (var i = 0; i < texts.length; i++) {
-      var c = texts[i];
+    // メッセージの行は、文の箱と画面の並びどおりに混ぜて読む
+    var notes = msgLines(row), list = texts;
+    if (notes.length) list = texts.concat(notes).sort(function (a, b) { return a.compareDocumentPosition(b) & 4 ? -1 : 1; });
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
       if (offSlide(c)) continue;
+      if (notes.indexOf(c) >= 0) {
+        // log = 「やり取りしました」の行(上に mt-2 の間がある。届いた知らせには無い)。who = 「·」の前の名前(1 対 1 のときだけ)
+        var nt = msgLineText(c), sep = nt.indexOf(' · ');
+        items.push({ kind: 'narration', name: '', right: false, body: nt, note: 'message',
+          log: /(^|\s)mt-2(\s|$)/.test(typeof c.className === 'string' ? c.className : ''), who: sep > 0 ? nt.slice(0, sep) : '' });
+        continue;
+      }
       if (isInfoLine(c)) {
         var box = infoFrame(c, row, plain);
         if (boxes.indexOf(box) >= 0) continue;
@@ -605,6 +634,7 @@
     visSeq = vis.length > 0 && !keyed;
     lastLinked = linked || !vis.length;
     if (t && atBottom(t)) sawBottom = true;
+    msgFill();
     updatePanel();
     return lastLinked;
   }
@@ -897,6 +927,95 @@
     return n;
   }
 
+  /* ------------------------------------------------------------ メッセージの中身(zeta の message プラグイン。1.4.6)
+   * 「名前 · メッセージをやり取りしました」の行を押すと、スマホの画面(data-testid="message-thread-view")に、その人とのやり取りが全部並ぶ
+   * (新しい方から 50 件。上へスクロールすると古い分を足す)。やり取りの区切りは区切り線(role="separator")。
+   * どの区切りがどの行かは画面に出ないので、新しい方から順に対応させる:
+   *   行 = その人の「やり取りしました」の行(トークの並び)。やり取り = 区切りで分けた塊のうち、自分の発言があって、進行中でない物
+   *   (進行中のやり取りの前の区切りには見出しが付く。返事をしなかったやり取りは、zeta がトークに行を出さないので数えない)。
+   * いちばん上の塊は、もっと古い分が続くかもしれないので、スマホの画面がいちばん上で止まっているときだけ使う。
+   * talklog は行を押さない。利用者が開いた画面を読むだけ(2026-12-02 ユーザー選択)
+   */
+  var msgReads = new Map();   // 行のキー(塊のキー#その塊の中のメッセージの行の番号) → [{ name, right, text }]
+  var msgTopAt = 0, msgTopH = -1, MSG_TOP_WAIT = 2000;
+  function threadView() { return document.querySelector('[data-testid="message-thread-view"]'); }
+  /** スマホの画面の見出しの名前(相手) */
+  function threadName(tv) {
+    var p = tv.parentElement && tv.parentElement.querySelector('p.caption1.font-semibold');
+    return p ? p.textContent.trim() : '';
+  }
+  /** スマホの画面を区切りで分けた塊(古い順)。top = 上に区切りが無い(いちばん上)、open = 進行中 */
+  function threadSessions(tv) {
+    var out = [], cur = null, sep = null;
+    for (var el = tv.firstElementChild; el; el = el.nextElementSibling) {
+      if (el.getAttribute('role') === 'separator') { sep = { labeled: !!el.textContent.trim() }; cur = null; continue; }
+      var bs = el.querySelectorAll('[data-sender]');
+      if (!bs.length) continue;
+      if (!cur) { cur = { top: !sep && !out.length, open: !!(sep && sep.labeled), bubbles: [] }; out.push(cur); sep = null; }
+      for (var i = 0; i < bs.length; i++) {
+        if (bs[i].hasAttribute('data-pending')) continue;   // 送っている途中
+        var p = bs[i].querySelector('p');
+        var text = p ? (p.textContent || '').trim() : '';
+        if (text) cur.bubbles.push({ right: bs[i].getAttribute('data-sender') === 'USER', text: text });
+      }
+    }
+    return out;
+  }
+  /** トークで自分の発言に出ている名前(いちばん多い物) */
+  function myName() {
+    var cnt = {}, best = '', n = 0;
+    blocks.forEach(function (b) { b.items.forEach(function (x) { if (x.right && x.name) cnt[x.name] = (cnt[x.name] || 0) + 1; }); });
+    Object.keys(cnt).forEach(function (k) { if (cnt[k] > n) { n = cnt[k]; best = k; } });
+    return best || '自分';
+  }
+  /** 「やり取りしました」の行のキー(トークの並び順)。who を渡すとその人の行だけ */
+  function msgLogKeys(who) {
+    var out = [];
+    order.forEach(function (k) {
+      var b = blocks.get(k), n = 0;
+      if (!b) return;
+      b.items.forEach(function (x) {
+        if (!x.note) return;
+        var mk = k + '#' + (n++);
+        if (x.log && x.who && (who === undefined || x.who === who)) out.push(mk);
+      });
+    });
+    return out;
+  }
+  /** 開いているスマホの画面から、行ごとのやり取りを読む(scan から) */
+  function msgFill() {
+    var tv = opts.msg && threadView();
+    if (!tv) { msgTopAt = 0; return; }
+    var who = threadName(tv);
+    if (!who) return;
+    // いちばん上で、古い分の読み込み(上の「読み込み中」の字)も無く、高さが変わらないまま待てたか
+    var atTopNow = tv.scrollTop <= 2 && !tv.querySelector(':scope > p');
+    if (!atTopNow) msgTopAt = 0;
+    else if (!msgTopAt || tv.scrollHeight !== msgTopH) { msgTopAt = Date.now(); msgTopH = tv.scrollHeight; }
+    var topOk = atTopNow && msgTopAt && Date.now() - msgTopAt >= MSG_TOP_WAIT;
+    var ss = threadSessions(tv).filter(function (s) { return !s.open && s.bubbles.some(function (b) { return b.right; }); });
+    var lines = msgLogKeys(who), me = myName(), changed = false;
+    for (var j = 1; j <= Math.min(lines.length, ss.length); j++) {
+      var s = ss[ss.length - j], key = lines[lines.length - j];
+      if (s.top && !topOk) continue;
+      var ms = s.bubbles.map(function (b) { return { name: b.right ? me : who, right: b.right, text: b.text }; });
+      var was = msgReads.get(key);
+      if (!was || JSON.stringify(was) !== JSON.stringify(ms)) { msgReads.set(key, ms); changed = true; }
+    }
+    return changed;
+  }
+  function msgsLeft() { return msgLogKeys().filter(function (k) { return !msgReads.has(k); }).length; }
+  /** 案内の文 */
+  function msgGuide() {
+    var all = msgLogKeys();
+    if (!all.length) return null;
+    if (!opts.msg) return { text: 'メッセージのやり取りの中身も保存するときは、下の「メッセージの中身を入れる」をオンにしてください。' };
+    var left = all.filter(function (k) { return !msgReads.has(k); }).length;
+    if (!left) return null;
+    if (threadView()) return { text: 'スマホの画面のやり取りを読んでいます。古いやり取りはスマホの画面を上へスクロールすると入ります(まだ ' + left + ' 件)。' };
+    return { text: '「〜 · メッセージをやり取りしました」の行を押してスマホの画面を開くと、やり取りの中身も保存します(まだ ' + left + ' 件)。' };
+  }
+
   /* ------------------------------------------------------------ スクロール */
   function scroller() {
     var one = document.querySelector(SEL.block) || document.querySelector(SEL.name);
@@ -1100,12 +1219,25 @@
     order.slice(collectFrom()).forEach(function (k) {
       var b = blocks.get(k);
       if (!b) return;
+      var noteN = 0;
       b.items.forEach(function (x) {
+        var mk = x.note ? k + '#' + (noteN++) : '';   // メッセージの行のキー(msgLogKeys と同じ数え方)
         // 送った直後の返答(local-reply)が、あとで本番の行に置き直されて二重になったら落とす
         if (b.local && seenMsg[x.name + '|' + x.body]) return;
-        if (x.kind === 'narration' && !opts.narration) return;
+        // メッセージの行(note)は地の文の形で入れるが、地の文を外しても残す(物語の文ではなく、やり取りがあった印なので)
+        if (x.kind === 'narration' && !opts.narration && !x.note) return;
         if (x.kind === 'info' && !opts.info) return;
-        out.push({ kind: x.kind, name: x.name, right: x.right, body: x.body });
+        var o = { kind: x.kind, name: x.name, right: x.right, body: x.body };
+        if (x.note) {
+          o.note = x.note;
+          // 読んだやり取りは、行の文のあとに「名前：文」で続け(読む側がメッセージを知らなくても地の文として出る)、messages にもそのまま持たせる
+          var ms = opts.msg && x.log && msgReads.get(mk);
+          if (ms) {
+            o.body = x.body + '\n\n' + ms.map(function (m) { return m.name + '：' + m.text; }).join('\n');
+            o.messages = ms.map(function (m) { return { name: m.name, right: m.right, text: m.text }; });
+          }
+        }
+        out.push(o);
       });
       // 夢は、その返答の後ろに地の文として入れる(「☾〜の夢」の行と空行で区切った段落。読む側が夢を知らなくても地の文として出る)。
       // dream にはページの区切りもそのまま持たせる(1.3.x は dream: true で、段落を改行 1 つでつないでいた)
@@ -1144,9 +1276,13 @@
     var title = pageTitle();
     var now = new Date();
     var rows = items.map(function (x) {
-      var cls = x.dream ? 'nar dream' : x.kind === 'narration' ? 'nar' : x.kind === 'info' ? 'info' : (x.right ? 'me' : 'them');
+      var cls = x.dream ? 'nar dream' : x.note ? 'nar note' : x.kind === 'narration' ? 'nar' : x.kind === 'info' ? 'info' : (x.right ? 'me' : 'them');
+      // メッセージの中身は、行の文の下にスマホの吹き出しのように並べる(文の欄には行の文だけ)
+      var phone = x.messages && x.messages.length ? '<div class="ph">' + x.messages.map(function (m) {
+        return '<p class="pb ' + (m.right ? 'r' : 'l') + '">' + esc(m.text) + '</p>';
+      }).join('') + '</div>' : '';
       return '<div class="m ' + cls + '">' + (x.name && x.kind !== 'narration' ? '<div class="nm">' + esc(x.name) + '</div>' : '') +
-        '<div class="bb">' + lineHtml(x.body) + '</div></div>';
+        '<div class="bb">' + lineHtml(phone ? x.body.split('\n')[0] : x.body) + '</div>' + phone + '</div>';
     }).join('\n');
     var meta = { app: 'talklog', version: 1, tool: VER, title: title, savedAt: now.toISOString() };
     if (cont) meta.continued = true;
@@ -1167,6 +1303,10 @@
       '.bb p{margin:3px 0}.bb p.act,.nar p{color:var(--muted);font-style:italic}',
       '.m.nar{max-width:100%;margin:14px 6%;align-items:stretch}.nar .bb{background:transparent;border:0;border-left:3px solid var(--line);border-radius:0;padding:4px 14px}',
       '.dream .bb{border-left-color:#b9b0f7}.dream .bb p{font-style:normal}.dream .bb p:first-child{color:var(--accent);font-weight:700}',
+      '.note .bb{border-left:0;text-align:center;font-size:12.5px}.note .bb p{font-style:normal}',
+      '.ph{display:flex;flex-direction:column;gap:4px;width:min(360px,100%);margin:4px auto 0;padding:10px 12px;border-radius:18px;background:#ecebf3}',
+      '.ph .pb{margin:0;padding:6px 12px;border-radius:16px;max-width:80%;font-size:13.5px;line-height:1.55;font-style:normal;white-space:pre-wrap;overflow-wrap:anywhere}',
+      '.ph .pb.l{align-self:flex-start;background:#fff;border:1px solid var(--line);color:var(--text)}.ph .pb.r{align-self:flex-end;background:#0a84ff;color:#fff}',
       '.m.info{max-width:100%;align-items:stretch}.info .nm{color:var(--accent)}.info .bb{background:#f3f1ff;border-style:dashed;font-size:13.5px}',
       'footer{margin-top:40px;font-size:11.5px;color:var(--muted);text-align:center}',
       '@media print{body{background:#fff}.m{break-inside:avoid}}'
@@ -1530,12 +1670,15 @@
     ui.opt.textContent = '';
     var optList = [['narration', '地の文を入れる'], ['info', 'インフォボックスを入れる'], ['dream', '夢を入れる']];
     // 前に書き出したことがあるときだけ出す(覚えたキーが無ければ、オンでも最初まで遡る)
+    // メッセージは、トークに「やり取りしました」の行があるときだけ出す(1.4.6。行を見つけたら updatePanel が作り直す)
+    ui.optMsg = opts.msg || msgLogKeys().length > 0;
+    if (ui.optMsg) optList.splice(3, 0, ['msg', 'メッセージの中身を入れる']);
     if (lastList().length) optList.push(['cont', '前回の続きから']);
     optList.forEach(function (o) {
       var lb = el('label');
       var cb = el('input', { type: 'checkbox' });
       cb.checked = opts[o[0]];
-      cb.addEventListener('change', function () { opts[o[0]] = cb.checked; optsSave(); updatePanel(); });
+      cb.addEventListener('change', function () { opts[o[0]] = cb.checked; optsSave(); if (o[0] === 'msg') msgFill(); updatePanel(); });
       lb.appendChild(cb);
       lb.appendChild(document.createTextNode(o[1]));
       ui.opt.appendChild(lb);
@@ -1577,6 +1720,8 @@
     ui.body.appendChild(ui.guide);
     ui.dream = el('div', { class: 'guide dream' });
     ui.body.appendChild(ui.dream);
+    ui.msg = el('div', { class: 'guide dream' });
+    ui.body.appendChild(ui.msg);
     ui.body.appendChild(row);
     ui.body.appendChild(ui.alt);
     ui.body.appendChild(ui.opt);
@@ -1610,6 +1755,8 @@
             : { text: n + '件を書き出しました。保存したファイルを開いて、いちばん古い発言と新しい発言が入っているか確かめてください。' };
       var left = opts.dream ? dreamsLeft() : 0;
       if (left) msgOverride.text += ' 中身を入れていない夢が' + left + '件あります。';
+      var mleft = opts.msg ? msgsLeft() : 0;
+      if (mleft) msgOverride.text += ' 中身を入れていないメッセージが' + mleft + '件あります。';
     }
     if (s === 'savefail') {
       msgOverride = { warn: true, text: n + '件をまとめましたが、ファイルを保存できませんでした。zeta のページ(zeta-ai.io)でも talklog が動くよう、拡張機能の許可を確かめてください。下のボタンでも保存できます。' };
@@ -1647,6 +1794,10 @@
     ui.dream.textContent = dg ? dg.text : '';
     ui.dream.className = 'guide dream' + (dg && dg.warn ? ' warn' : '');
     ui.dream.style.display = dg ? '' : 'none';
+    var mg = state === 'exporting' || state === 'done' || state === 'savefail' ? null : msgGuide();
+    ui.msg.textContent = mg ? mg.text : '';
+    ui.msg.style.display = mg ? '' : 'none';
+    if (!ui.optMsg && msgLogKeys().length) renderOpts();
     ui.climb.textContent = state === 'climbing' ? '止める' : '自動で遡る';
     // 遡る前は押せない(1.4.5)。自動で遡る間も押せない(遡る途中で書き出すと、遡り終わりの表示が書き出し後の表示を上書きしていた)
     ui.exp.disabled = state === 'exporting' || state === 'sweeping' || state === 'climbing' || !exportReady();
@@ -1734,7 +1885,8 @@
       var chains = {};
       chainOf.forEach(function (c) { chains[c] = true; });
       return { blocks: order.length, gaps: gapEvents, chains: Object.keys(chains).length, keys: order.slice(),
-        dreams: { read: Array.from(dreams.keys()), tried: Array.from(dreamTried), cards: Array.from(dreamCards.keys()) } };
+        dreams: { read: Array.from(dreams.keys()), tried: Array.from(dreamTried), cards: Array.from(dreamCards.keys()) },
+        msgs: { lines: msgLogKeys(), read: Array.from(msgReads.keys()) } };
     }
   };
 
