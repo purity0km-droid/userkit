@@ -1,6 +1,7 @@
 /* userkit 共通: 書体(フォント)の選び方と読み込み(usermix のジャケット・プレイリスト、usermovie が使う)。書体の id は次の 3 種類:
    'noto' など = おすすめ(CURATED)。ふつうは Google Fonts で、使う太さの CSS を <link> で読み、使う字の分だけ document.fonts.load で待つ。
                  file のある物は assets/fonts/ に同梱した書体(配布条件で再配布を認めている物だけ。ファイルも説明書きも手を加えずに置く)
+   'google:名前' = 利用者が貼った Google Fonts の書体の名前(usertune。名前は parseGoogle で取り出す)。太さがあるかは分からないので、無い太さはふつうの太さで読む
    'local:名前' = 端末に入っているフォントの名前。入っていなければ代わりの書体になる(Safari などは端末に足したフォントを使わせない)
    'file:キー'  = 利用者が選んだフォントファイル。この端末の IndexedDB(userkit-editor の userkit-fonts・userkit-font:キー)にだけ置く。
                   リポジトリにもサーバーにも置かない(再配布を禁じる規約の書体があるため。同梱はユーザーが決めた物だけ)
@@ -146,6 +147,7 @@
   function info(id) {
     id = String(id || 'noto');
     if (id.startsWith('local:')) { const name = id.slice(6).trim(); return { id, kind: 'local', family: name, label: name, mood: '端末のフォント', weights: ALL_W }; }
+    if (id.startsWith('google:')) { const name = id.slice(7).trim(); return { id, kind: 'gf', custom: true, family: name, label: name, mood: 'Google Fonts の書体', weights: ALL_W, latin: true }; }
     if (id.startsWith('file:')) {
       const key = id.slice(5), v = index && index[key];
       return { id, kind: 'file', key, family: famOf(key), label: v ? v.name : '読み込んだフォント', mood: 'フォントファイル', weights: ALL_W, missing: !!index && !v };
@@ -168,7 +170,22 @@
   }
 
   /* ---------------------------------------------------------------- 読み込み */
-  const cssUrl = (family, w, ital) => `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, '+')}:${ital ? 'ital,wght@1,' : 'wght@'}${w}&display=swap`;
+  const cssUrl = (family, w, ital) => `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, '+')}${w ? `:${ital ? 'ital,wght@1,' : 'wght@'}${w}` : ''}&display=swap`;
+  /** 貼られた物 → Google Fonts の書体の名前(書体の名前・書体のページの URL・css2 の URL・<link> の行・font-family の行)。読み取れなければ null */
+  function parseGoogle(v) {
+    v = String(v || '').trim(); if (!v) return null;
+    let m = /[?&]family=([^&"'\s>]+)/.exec(v), name = null;
+    if (m) name = decodeURIComponent(m[1].split(':')[0]).replace(/\+/g, ' ');
+    else if ((m = /fonts\.google\.com\/specimen\/([^?#/\s]+)/.exec(v))) name = decodeURIComponent(m[1]).replace(/\+/g, ' ');
+    else if ((m = /font-family:\s*["']([^"']+)["']/.exec(v))) name = m[1];
+    else name = v;
+    name = name.trim().replace(/\s+/g, ' ');
+    return /^[A-Za-z0-9][A-Za-z0-9 ]{0,60}$/.test(name) ? name : null;
+  }
+  /** 貼った書体の CSS を読む。その太さが無い書体(400 を返す)は、太さを付けずにふつうの太さだけ読む */
+  async function linkCustom(family, w) {
+    try { await link(cssUrl(family, w)); } catch (e) { await link(cssUrl(family, 0)); }
+  }
   const linked = new Map();
   function link(url) {
     if (!linked.has(url)) {
@@ -198,6 +215,12 @@
       return face ? { ok: true } : { ok: false, why: '書体を読み込めませんでした', hint: '通信できる状態でお試しください' };
     }
     const wl = [...new Set(ws.map((w) => nearest(f.weights, w)))];
+    if (f.custom) {
+      try { await Promise.all(wl.map((w) => linkCustom(f.family, w))); }
+      catch (e) { return { ok: false, why: `Google Fonts に「${f.family}」が見つかりませんでした`, hint: '書体の名前のつづりを確かめてください', missing: true }; }
+      await Promise.all(wl.map((w) => document.fonts.load(`${w} 40px ${quote(f.family)}`, sample).catch(() => [])));
+      return { ok: true };
+    }
     try {
       await Promise.all(wl.map((w) => link(cssUrl(f.family, w, it))));
       await Promise.all(wl.map((w) => document.fonts.load(`${st}${w} 40px ${quote(f.family)}`, sample)));
@@ -251,7 +274,7 @@
     const cps = [...new Set(Array.from(text || ''))].map((c) => c.codePointAt(0));
     const out = [];
     for (const w of [...new Set(ws.map((x) => nearest(f.weights, x)))]) {
-      const src = await fetchText(cssUrl(f.family, w));
+      const src = f.custom ? await fetchText(cssUrl(f.family, w)).catch(() => fetchText(cssUrl(f.family, 0))) : await fetchText(cssUrl(f.family, w));
       for (const block of src.match(/@font-face\s*{[^}]*}/g) || []) {
         if (!covers(block, cps)) continue;
         const um = /url\((['"]?)([^)'"]+)\1\)/.exec(block);
@@ -262,5 +285,5 @@
     return out.join('\n');
   }
 
-  window.KitFonts = { CURATED, MORE, info, stack, nearest, hasLocal, load, embedCss, files: { list: listFiles, add: addFile, remove: removeFile, index: fileIndex } };
+  window.KitFonts = { CURATED, MORE, info, stack, nearest, hasLocal, load, embedCss, parseGoogle, files: { list: listFiles, add: addFile, remove: removeFile, index: fileIndex } };
 })();

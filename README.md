@@ -11,12 +11,13 @@ AIチャット「zeta」のための非公式ツール集です。
 | userhome | userの住まいの設定文から、ドアや窓の入った階ごとの間取り図を起こして画像（PNG）で保存。zetaに貼る住まいの覚え書き（マークダウンかふつうの文）づくりと、talklogのログとの照らし合わせも |
 | userpair | 2人（または1人）のキャラシートを作って画像で保存 |
 | userline | プロフィール・年表・まとめ・関係を1枚にしたタイムライン風ペアカードを画像で保存 |
-| usermix | 2人のための曲を並べたプレイリストを、音楽アプリ風のプレイリストの画面（縦長）か再生画面（横長）にして画像で保存。曲ごとに選んだ人の印と、選んだわけ・好きな一節を添えられる。曲ごとのジャケット（正方形）も作れ、レコードが回る短い動画（MP4・GIF）でも保存できる |
+| usermix | 2人のための曲を並べたプレイリストを、音楽アプリ風のプレイリストの画面（縦長）か再生画面（横長）にして画像で保存。曲ごとに選んだ人の印と、選んだわけ・好きな一節を添えられる。曲ごとのジャケット（正方形）も作れ、レコードが回る音なしの短い動画（MP4・GIF）でも保存できる |
 | usersns | セットログ風のVlog画面(2〜4人)・インスタ風の投稿(タグ付け)・ストーリー・LINE風のトーク・Twitter風のプロフィールとリプ画面を、1つの画面で切り替えて作って画像で保存 |
 | usercard | userのプロフィールを、ホロ箔や単色の箔押しのトレカ風カードにして、画像（PNG）と短い動画（MP4）で保存 |
 | userid | userの社員証・学生証・自己紹介カードなどを、載せる項目を自由に選んで作り、表・裏・両面を画像（PNG）で保存 |
 | usersnap | userの写真をチェキ風のフチと落書きで仕上げ、そのままの1枚と落書きした1枚をL判に並べて、JPEG・PNG・レイヤーに分けたPSDで保存。2L判には1枚ずつ実寸のまま3枚並べられる |
 | usermovie | 写真に映画の字幕と黒帯を重ねて、画像（PNG）で保存。字幕はtalklogのログから選べ、英語の字幕と縦書きの字幕も付けられる。カットを縦に並べた1枚で、会話の流れも見せられる。カットを順に映して字幕を替えていく動画（MP4・GIF）でも保存でき、最後にエンドロールを流せる |
+| usertune | 手元の曲と絵から、レコードが回る音つきの動画（MP4）を作って保存。使う範囲は曲を聞きながら決められ、曲のサビを自動で見つけて、サビの間は絵にスポットライトを当てる。形は正方形・縦長・横長から選べる。最初のコマは画像（PNG）でも保存できる |
 | usermask | スクショのユーザー名・アイコンを、なぞるだけで隠す。登録した名前・アイコンは次の画像から自動で見つける |
 | talklog | zeta（Web版）のトークを、吹き出しのまま読めるHTMLファイルに保存。書き出したログの閲覧・テキスト化も |
 | charplot | zetaのプロットを編集画面と同じタブの並びに貼って、ブラウザに保存。紹介ページは記法を選んでマークダウンで書き、zetaに近い見え方で確かめてからコピーできる。イントロのプレビュー、前の版との見比べ、復元用ファイルの書き出しも |
@@ -30,6 +31,7 @@ AIチャット「zeta」のための非公式ツール集です。
 - talklog は zeta の画面の作りに合わせて動いています。zeta 側の変更で動かなくなることがあります。
 - アンリミテッドモードで生成された扇情的・暴力的な内容を、SNS などで共有することは、zeta の運営規約で禁止されています。ツールで作った画像も同じです。
 - 他の人が作ったプロットの文や画像は、作者の権利を侵害しないよう気をつけて扱ってください（zeta の利用規約の禁止事項⑨・運営規約（9））。
+- usertune で市販の曲などを使うときは、動画にして載せてよいかを、曲の権利者の決まりで確かめてください。
 - zeta の[利用規約](https://zeta-ai.io/ja/policy/terms)・[運営規約](https://mlpingpong.notion.site/1198134480b98064b2edc7cc040cd453)を読んだうえで、自分の責任でお使いください。
 
 ## talklog の利用上の注意
@@ -88,4 +90,4 @@ python -m http.server 5175
 
 PNG書き出し（userpair / userline / usermix / usersns / usercard）には [html-to-image](https://github.com/bubkoo/html-to-image)（MIT）を CDN から読み込んで使っています。
 PSD書き出し（usersnap）には [ag-psd](https://github.com/Agamnentzar/ag-psd)（MIT）を CDN から読み込んで使っています。
-ジャケット（usermix）と字幕（usermovie）の書体は Google Fonts から読み込んで使っています。字幕の英語の書体（Arimo・Inter・Atkinson Hyperlegible Next・Jost・EB Garamond・Courier Prime）と BIZ UDPゴシックは、どれも SIL Open Font License 1.1 です。しねきゃぷしょんは作者の配布条件に沿って、assets/fonts/cinecaption/ に説明書きと一緒に同梱しています。作者は chiphead 氏で、ひらがなのデザインは雑念の塊氏です。ほかのフォントのファイルはこのリポジトリに含めていません。
+ジャケット（usermix）と字幕（usermovie）の書体は Google Fonts から読み込んで使っています。字幕の英語の書体（Arimo・Inter・Atkinson Hyperlegible Next・Jost・EB Garamond・Courier Prime）と BIZ UDPゴシックは、どれも SIL Open Font License 1.1 です。しねきゃぷしょんは作者の配布条件に沿って、assets/fonts/cinecaption/ に説明書きと一緒に同梱しています。作者は chiphead 氏で、ひらがなのデザインは雑念の塊氏です。主題歌（usertune）の英字の書体は Google Fonts から読み込んで使っています。用意した 48 種のうち、Yellowtail・Homemade Apple・Special Elite は Apache License 2.0、ほかは SIL Open Font License 1.1 です。和字の Zen Kaku Gothic New も SIL Open Font License 1.1 です。ほかのフォントのファイルはこのリポジトリに含めていません。

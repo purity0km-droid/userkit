@@ -1,0 +1,200 @@
+/* usertune — 主題歌。作業台に動画の画面を 1 枚(canvas)。下に案内と再生の帯、右に設定の欄 */
+
+/* ===== ページ(作業画面) */
+.tune-app{max-width:1280px;margin:0 auto;padding:22px 16px 8px}
+.tune-app .page-head{margin-bottom:0}
+.tune-app .lead{max-width:72ch}
+.tune-app .ed-help{margin:10px 0 0}
+.tune-app .ed-help li,.tune-app .hint,.tune-app .lead{word-break:auto-phrase}
+.tune-work{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:18px;align-items:start;margin-top:16px}
+
+/* 作業台: 明るい灰色の台に画面を 1 枚。暗い地と明るい地のどちらの色の型でも縁が見える */
+.tune-stage{position:sticky;top:calc(var(--kitbar-h) + 12px);height:clamp(520px,calc(100vh - var(--kitbar-h) - 40px),900px);
+  display:flex;flex-direction:column;border-radius:16px;overflow:hidden;background:#dcdce2;user-select:none;-webkit-user-select:none}
+.tune-stage.is-over{box-shadow:inset 0 0 0 3px var(--primary)}
+.tune-view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.tune-screen{position:relative;line-height:0}
+#screen{display:block;border-radius:4px;box-shadow:0 18px 40px -22px rgba(30,20,60,.55),0 0 0 1px rgba(0,0,0,.06);touch-action:none}
+#screen.can-pick{cursor:pointer}
+#screen.can-drag{cursor:grab}
+#screen.is-drag{cursor:grabbing}
+
+/* 案内(曲が無いとき・見本のとき・読み込み中) */
+.tune-guide{padding:0 14px}
+.tune-guide:empty{display:none}
+.tune-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px;padding:12px 16px;border-radius:14px;background:rgba(255,255,255,.92);box-shadow:0 6px 16px -10px rgba(30,20,60,.4)}
+.tune-card p{flex:1 1 260px;margin:0;font-size:13px;line-height:1.6;word-break:auto-phrase}
+.tune-card p b{display:block;font-size:14px;color:var(--text)}
+.tune-card .tune-btns{display:flex;flex-wrap:wrap;gap:8px}
+.tune-card.is-sample{background:#fff7e6;border:1px solid #f1d8a6}
+.tune-card.is-err{background:#fdf0f3;border:1px solid #ecc3cc}
+.tune-card.is-err p{color:#8a2f42}
+.tune-prog{flex:1 1 200px;height:6px;border-radius:3px;background:rgba(109,93,252,.15);overflow:hidden}
+.tune-prog i{display:block;height:100%;width:var(--p,0%);background:var(--primary);transition:width .2s}
+
+/* 再生と使う範囲(上の段 = 範囲の波形とサビの帯の列・下の段 = 曲全体と範囲の枠) */
+.tune-bar{display:flex;flex-direction:column;gap:6px;padding:8px 14px 12px;background:rgba(255,255,255,.62);border-top:1px solid rgba(0,0,0,.06)}
+.tune-bar[hidden]{display:none}
+.tune-strips{position:relative;display:flex;flex-direction:column;gap:6px}
+.tune-lane{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:stretch}
+.tune-labs{display:grid;font-size:10.5px;font-weight:700;line-height:1.2;color:var(--muted);user-select:none}
+.tune-lane.is-range .tune-labs{grid-template-rows:28px 1fr}
+.tune-labs span{display:flex;align-items:center}
+.tune-lane.is-range .tune-labs span:first-child{color:#9a6400}
+.tune-lane canvas{display:block;width:100%;touch-action:pan-y;border-radius:8px;outline:none}
+.tune-lane canvas:focus-visible{box-shadow:0 0 0 2px var(--primary)}
+canvas.tune-range{height:76px}
+canvas.tune-whole{height:46px}
+.tune-tip{position:absolute;z-index:3;transform:translate(-50%,-100%);padding:3px 8px;border-radius:7px;background:#1c1d20;color:#fff;font-size:12px;font-weight:700;
+  font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
+.tune-tip[hidden]{display:none}
+.tune-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tune-ctl-gap{flex:1}
+.tune-play{width:42px;min-height:42px;padding:0;flex:none}
+.tune-play .icon{fill:currentColor;stroke:none;width:20px;height:20px}
+.tune-time{min-width:7.6em;font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.tune-scouting{font-variant-numeric:tabular-nums;padding:2px 9px;border-radius:999px;background:#fff7e6;border:1px solid #f1d8a6;color:#7a5512;font-size:12px;font-weight:700;white-space:nowrap}
+.tune-scouting[hidden]{display:none}
+.tune-bar .btn-sm{flex:none}
+.tune-nudges{padding-left:40px}
+.tune-nudge{min-width:50px;padding:0 10px;font-variant-numeric:tabular-nums;touch-action:manipulation}
+.tune-target button{padding:5px 10px;font-size:12px}
+.tune-target[hidden]{display:none}
+.tune-rtext{font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+/* 指で触る端末: 押す物は 44px、帯の列の当たりを広げる(usertune.js の BAND・WAVE と合わせる) */
+@media (pointer: coarse){
+  .tune-bar .btn-sm{min-height:44px}
+  .tune-target button{min-height:38px}
+  canvas.tune-range{height:86px}
+  .tune-lane.is-range .tune-labs{grid-template-rows:38px 1fr}
+  canvas.tune-whole{height:50px}
+}
+
+/* ===== 設定の欄 */
+.tune-side{display:flex;flex-direction:column;padding:0}
+.tune-side-top{position:sticky;top:var(--kitbar-h);z-index:4;display:flex;align-items:center;gap:8px;padding:10px 14px;
+  background:rgba(255,255,255,.95);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);border-radius:var(--radius) var(--radius) 0 0}
+.tune-side-body{display:flex;flex-direction:column;padding:2px 18px 18px}
+.tune-sec{display:flex;flex-direction:column;gap:12px;padding:16px 0}
+.tune-sec+.tune-sec{border-top:1px solid var(--line)}
+.tune-sec h2{font-size:14px;color:var(--heading)}
+.tune-sec h2 small{font-weight:500;color:var(--muted)}
+.tune-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tune-col{display:flex;flex-direction:column;gap:8px}
+.tune-side .seg{flex-wrap:wrap}
+.tune-sub{font-size:12.5px;font-weight:700;color:var(--text)}
+.tune-note{margin:0;font-size:12px;line-height:1.6;color:var(--muted)}
+.tune-note.is-warn{padding:8px 12px;border-radius:10px;background:#fff7e6;border:1px solid #f1d8a6;color:#7a5512}
+
+/* 曲 */
+.tune-song{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--soft)}
+.tune-song .icon{color:var(--primary)}
+.tune-song b{display:block;font-size:13.5px;line-height:1.4;word-break:break-all}
+.tune-song small{font-size:12px;color:var(--muted)}
+.tune-side .seg button:disabled{opacity:.38;cursor:default}
+.tune-badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--primary-dark);font-size:11px;font-weight:700;vertical-align:1px}
+.tune-range{margin:0;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--text)}
+.tune-tins input{width:100%;font-variant-numeric:tabular-nums}
+.tune-fades{display:flex;flex-direction:column;gap:6px}
+.tune-fade{display:flex;align-items:center;gap:10px}
+.tune-fade>span{width:3.5em;flex:none;font-size:12.5px;color:var(--muted)}
+
+/* 選ぶ札(組み方・形・盤・色の型) */
+.tune-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.tune-opts.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tune-opt{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;text-align:left;color:var(--text)}
+.tune-opt:hover{background:var(--soft)}
+.tune-opt[aria-pressed="true"]{border-color:var(--primary);background:var(--soft);box-shadow:0 0 0 2px rgba(109,93,252,.2)}
+.tune-opt:disabled{opacity:.45;cursor:default}
+.tune-opt b{font-weight:700}
+.tune-opt small{display:block;font-size:11px;color:var(--muted);line-height:1.35}
+.tune-opt .id{font-weight:700;width:1.3em;flex:none}
+.tune-shape{flex:none;border:2px solid currentColor;border-radius:2px;opacity:.6}
+.tune-opt[aria-pressed="true"] .tune-shape{color:var(--primary);opacity:1}
+.tune-sw{display:inline-flex;flex:none;width:30px;height:18px;border-radius:4px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.tune-sw i{flex:1}
+.tune-sw.disc{width:18px;border-radius:50%}
+
+/* 絵 */
+.tune-pic{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:center}
+.tune-pic .thumb{width:52px;height:52px;border-radius:6px;background:var(--soft) center/cover no-repeat;border:1px dashed var(--line-strong)}
+.tune-pic .thumb.has{border:1px solid var(--line)}
+.tune-pic .thumb.round{border-radius:50%}
+.tune-pic b{display:flex;align-items:center;gap:6px;font-size:13.5px}
+.tune-pic.is-dim .thumb{opacity:.45}
+.tune-key{display:inline-block;width:14px;height:10px;border:2px dashed;border-radius:2px;flex:none}
+.tune-key.round{width:12px;height:12px;border-radius:50%}
+
+/* 色 */
+.tune-colors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.tune-color{display:flex;align-items:center;gap:8px;min-width:0;font-size:12.5px;color:var(--muted)}
+.tune-color>span{flex:1;min-width:0;line-height:1.35}
+.tune-chip{width:32px;height:32px;flex:none;padding:0;border:2px solid #fff;border-radius:50%;background:var(--sw);box-shadow:0 0 0 1px var(--line-strong)}
+.tune-chip:disabled{opacity:.4;cursor:default}
+.tune-color .btn{min-height:28px;padding:0 9px;font-size:11.5px}
+
+/* 字 */
+/* 書体の札(usersnap と同じく、見本の字をその書体で描く) */
+.tune-fonts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.tune-fonts button{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;padding:8px 6px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text)}
+.tune-fonts button:hover{background:var(--soft)}
+.tune-fonts button[aria-pressed="true"]{border-color:var(--primary);background:var(--soft);box-shadow:0 0 0 2px rgba(109,93,252,.22)}
+.tune-fonts b{max-width:100%;overflow:hidden;font-size:17px;font-weight:400;line-height:1.35;white-space:nowrap;text-overflow:ellipsis}
+.tune-fonts.script b{font-size:21px}
+.tune-fonts small{max-width:100%;overflow:hidden;font-size:10px;color:var(--muted);white-space:nowrap;text-overflow:ellipsis}
+.tune-indent{padding-left:12px;border-left:2px solid var(--line)}
+.tune-gf{display:flex;gap:6px}
+.tune-gf input{flex:1;min-width:0}
+.tune-msg.is-err{color:var(--danger)}
+.tune-msg.is-ok{color:var(--ok)}
+
+/* 選ぶ(ラジオ) */
+.tune-radios{display:flex;flex-direction:column;gap:2px}
+.tune-radios label{display:grid;grid-template-columns:18px minmax(0,1fr);gap:1px 8px;align-items:start;padding:4px 0;font-size:13.5px;cursor:pointer}
+.tune-radios input{margin:3px 0 0;accent-color:var(--primary);width:16px;height:16px}
+.tune-radios small{grid-column:2;font-size:12px;color:var(--muted);line-height:1.5}
+.tune-checks{display:flex;flex-direction:column;gap:6px}
+.tune-checks .check{align-items:flex-start;line-height:1.5}
+.tune-checks .check input{margin-top:2px;flex:none}
+.tune-spot{display:flex;flex-direction:column;gap:8px;margin:0 0 4px 25px}
+
+/* 最初のコマ */
+.tune-poster{display:flex;flex-direction:column;gap:6px}
+.tune-poster canvas{display:block;max-width:100%;height:auto;border-radius:4px;box-shadow:0 2px 10px rgba(30,20,60,.14);align-self:flex-start}
+
+/* ===== 動画を作る(設定の欄の上の帯のボタンと、作る画面) */
+.tune-make{flex:none}
+.tune-make:disabled{opacity:.45;cursor:default}
+.tune-vd{gap:12px}
+.tune-vd .seg{flex-wrap:wrap}
+.tune-vd .seg button:disabled{opacity:.45;cursor:default}
+.tune-vd-run{flex:1 1 220px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.tune-vd-msg{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--text)}
+.tune-vd-run .tune-prog{flex:none;height:8px;border-radius:4px}
+.tune-vd-out{display:block;max-width:100%;max-height:62vh;margin:0 auto;border-radius:10px;background:#111}
+/* 「表紙を PNG で保存」は左に離して置く(狭い画面では 1 行を取り、「閉じる」「作る」はその下の行) */
+.tune-vd .modal-foot{flex-wrap:wrap}
+.tune-vd-png{margin-right:auto}
+
+/* ===== 狭い画面 */
+@media (max-width: 920px){
+  .tune-work{grid-template-columns:minmax(0,1fr)}
+  .tune-stage{position:relative;top:0;height:auto}
+  .tune-view{flex:none;padding:12px 0}
+  /* 「動画を作る」の帯は画面の上へ移し(usertune.js の placeTop)、ほかのツールの帯と同じく浮かせて上に貼り付ける */
+  .tune-work>.tune-side-top{top:calc(var(--kitbar-h) + 4px);margin-bottom:-6px;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+}
+@media (max-width: 520px){
+  .tune-app{padding:16px 10px 8px}
+  .tune-colors{grid-template-columns:minmax(0,1fr)}
+  .tune-fonts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tune-bar{padding:8px 10px 12px}
+  .tune-lane{grid-template-columns:34px minmax(0,1fr)}
+  .tune-labs{font-size:10px}
+  .tune-nudges{padding-left:0}
+  .tune-nudge{min-width:44px;padding:0 8px}
+  .tune-ctl-gap{display:none}
+  .tune-work>.tune-side-top{padding:6px 8px;gap:6px}
+  .tune-side-top .ed-status span{display:none}   /* 保存の状態は印だけ(言葉は title。ほかのツールの帯と同じ) */
+  .tune-vd-png{flex-basis:100%;margin-right:0}
+}
