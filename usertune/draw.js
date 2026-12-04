@@ -436,20 +436,22 @@
   const colorLab = (O) => O.labelMode === 'color' && O.disc !== 'split';
   function labelFill(rc, X) {
     return (g, x, y, r) => {
-      const half = [[Math.PI / 2, Math.PI * 1.5, rc.c1], [-Math.PI / 2, Math.PI / 2, rc.c2]];
-      const each = (fn) => { for (const [a0, a1, c] of half) { g.save(); g.beginPath(); g.moveTo(x, y); g.arc(x, y, r + 1, a0, a1); g.closePath(); g.clip(); fn(c); g.restore(); } };
-      g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip();
-      each((c) => { g.fillStyle = c; g.fillRect(x - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2); });
-      g.textAlign = 'center'; g.textBaseline = 'middle';
       const fit = (str, w, z, wt, ff) => { g.font = `${wt} ${z}px ${ff}`; const m = g.measureText(str).width; if (m > w) g.font = `${wt} ${z * w / m}px ${ff}`; };
       const names = who(X);
-      each((c) => {
+      const face = (c) => {   // 地と、刷った輪・字
+        g.globalAlpha = 1; g.fillStyle = c; g.fillRect(x - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2);
         const ink = onC(c); g.fillStyle = ink; g.strokeStyle = ink;
         g.globalAlpha = 0.3; g.lineWidth = Math.max(1, r * 0.012); g.beginPath(); g.arc(x, y, r * 0.9, 0, TAU); g.stroke();   // 刷った細い輪
         g.globalAlpha = X.phTitle ? 0.4 : 1; if (X.title) { fit(X.title, r * 1.3, r * 0.17, X.w, fam(X)); g.fillText(X.title, x, y - r * 0.48); }
         g.globalAlpha = X.phNames ? 0.4 : 1; if (names) { fit(names, r * 1.4, r * 0.105, 400, famN(X)); g.fillText(names, x, y + r * 0.46); }
         g.globalAlpha = 0.66; g.font = `500 ${r * 0.068}px ${X.nameFont ? famN(X) : fam(X, false)}`; g.fillText('SIDE A', x, y + r * 0.68);
-      });
+        g.globalAlpha = 1;
+      };
+      g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip();
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      // 全面を色 1 で刷り、右半分だけ色 2 で刷り重ねる(左右を半分ずつ刷ると、縮尺が半端なときにつなぎ目へ盤の黒が細く透け、縦線に見えた)
+      face(rc.c1);
+      if (rc.c2 !== rc.c1) { g.save(); g.beginPath(); g.moveTo(x, y); g.arc(x, y, r + 1, -Math.PI / 2, Math.PI / 2); g.closePath(); g.clip(); face(rc.c2); g.restore(); }
       g.restore(); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     };
   }
@@ -504,15 +506,17 @@
       const edgeA = (T.dark ? 0.28 : 0.2) + (fx.edge && live ? 0.3 * s.pulse : 0);   // E3 縁の脈
       // 絵: ぼかさない硬い縁。盤に近い所を盤の弧(すき間 16)でくり抜く
       const a0 = m.ap(0);
+      // 盤のまわり(半径 RC)の外だけに描く切り抜き。外側の四角は画面と円を丸ごと含む大きさにする
+      // (絵の四角と円を evenodd で重ねて切ると、円の中の絵の左の辺に、縁のにじみ同士が掛け合わさった細い線が残った)
+      const offDisc = () => { const M = RC + W + H; g.beginPath(); g.rect(cx - M, cy - M, M * 2, M * 2); g.moveTo(cx + RC, cy); g.arc(cx, cy, RC, 0, TAU, true); g.clip('evenodd'); };
       if (a0 > 0) {
-        g.save(); g.beginPath(); g.rect(0, 0, W, H); g.moveTo(cx + RC, cy); g.arc(cx, cy, RC, 0, TAU, true); g.clip('evenodd'); g.globalAlpha = a0; spotShadow(g, s, O, SP, (gg) => gg.rect(ax, ay, aw, ah), T.bg); g.restore();
-        g.save(); g.globalAlpha = a0; g.beginPath(); g.rect(ax, ay, aw, ah); g.moveTo(cx + RC, cy); g.arc(cx, cy, RC, 0, TAU, true); g.clip('evenodd');
-        g.beginPath(); g.rect(ax, ay, aw, ah); g.clip();
+        g.save(); offDisc(); g.globalAlpha = a0; spotShadow(g, s, O, SP, (gg) => gg.rect(ax, ay, aw, ah), T.bg); g.restore();
+        g.save(); g.globalAlpha = a0; offDisc(); g.beginPath(); g.rect(ax, ay, aw, ah); g.clip();
         if (pic) cover(g, pic.img, ax, ay, aw, ah, zoom, pic.fx, pic.fy); else { g.fillStyle = mixh(T.bg, T.ink, 0.07); g.fillRect(ax, ay, aw, ah); }
         g.restore();
         // 1px の淡い縁取り(四角の辺と、くり抜いた弧)
         g.save(); g.globalAlpha = a0; g.strokeStyle = rgba(T.ink, edgeA.toFixed(3)); g.lineWidth = 1.5;
-        g.save(); g.beginPath(); g.rect(0, 0, W, H); g.moveTo(cx + RC, cy); g.arc(cx, cy, RC, 0, TAU, true); g.clip('evenodd'); g.strokeRect(ax, ay, aw, ah); g.restore();
+        g.save(); offDisc(); g.strokeRect(ax, ay, aw, ah); g.restore();
         g.save(); g.beginPath(); g.rect(ax, ay, aw, ah); g.clip(); g.beginPath(); g.arc(cx, cy, RC, 0, TAU); g.stroke(); g.restore();
         g.restore();
       }
