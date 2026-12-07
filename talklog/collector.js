@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.4.7';
+  var VER = '1.4.8';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -608,10 +608,12 @@
   var visNow = 0;
   // 最後の読み取りで見えていた塊のキー(キーの無い画面では mergeSeq が付けたid)、キーの無い画面か、前回までと重なりがあったか
   var visKeys = [], visSeq = false, lastLinked = true;
-  // 前回までと重なりが見つからなかった(=間を読み飛ばしたかもしれない)回数。書き出し後に知らせる
+  // 前回までと重なりが見つからなかった(=間を読み飛ばしたかもしれない)回数。書き出し後に知らせる。
+  // 1.4.8 からキーのある画面は数えず、読み残し(torn)として覚えて、埋まらなかった分だけ知らせる
   var gapEvents = 0;
   /** 読み取って継ぎ足す。前回までと重なりがあれば true。quiet のときは読み飛ばしとして数えない */
   function scan(quiet) {
+    var before = snap();   // 跳んだときに、跳ぶ前に見えていた所として覚える(tear)
     // 向きは継ぎ足す前に決める(重なりが無いとき、どちらの端に置くかに使う)
     var t = scroller();
     if (t) {
@@ -626,13 +628,12 @@
     var hadOrder = order.length > 0;
     var linked = !hadOrder;
     var keyed = vis.length > 0 && vis.every(function (v) { return v.key; });
-    if (vis.length) {
-      linked = (keyed ? merge(vis) : mergeSeq(vis)) || linked;
-      if (!linked && hadOrder && quiet !== true) gapEvents++;
-    }
+    if (vis.length) linked = (keyed ? merge(vis) : mergeSeq(vis)) || linked;
     visKeys = !vis.length ? [] : keyed ? vis.map(function (v) { return v.key; }) : seqVisIds.slice();
     visSeq = vis.length > 0 && !keyed;
     lastLinked = linked || !vis.length;
+    // 自動で動かしていない間に跳んだ(手で速く動かした・止めた後に古い分を読み込んだ)。自動の間は stepBy・fillGap が埋めに行く
+    if (vis.length && !linked && hadOrder && quiet !== true) tear(before);
     if (t && atBottom(t)) sawBottom = true;
     msgFill();
     updatePanel();
@@ -1089,7 +1090,7 @@
    * 戻る幅は初めは細かく(1/4ずつ)、つながらなければ1歩ずつ。前に見えていた所を1画面ぶん過ぎてもだめならあきらめる。
    * (古い分の読み込みが続けて起きると、何十行も跳ぶことがあるので、回数ではなく位置で区切る)
    */
-  async function fillGap(t, prev, my) {
+  async function fillGap(t, prev, my, mending) {
     var dir = moveDir || scrollDir || -1;   // 進んでいた向き。戻るのはその逆
     var step = Math.max(80, Math.round(t.clientHeight * 0.45));
     var back = t.scrollTop, filled = false;
@@ -1103,11 +1104,52 @@
       if (joined(prev)) { filled = true; break; }
       if (prev.fb !== null && dir * (fromBottom(t) - prev.fb) > t.clientHeight) break;
     }
-    if (!filled && my === runId) gapEvents++;
     var b2 = domSig();
     t.scrollTop = back;
     await settle(b2, my);
     scan(true);
+    // 埋められなかった・止めたはずみで埋め終わらなかったときは、読み残しとして覚えて後で埋め直す
+    if (!filled && !mending) tear(prev);
+  }
+  /*
+   * 読み残し(1.4.8): 画面が跳んで、読まないまま残った間。跳ぶ前に見えていた所 prev(位置 fb つき)と跳んだ先 after の組で覚える。
+   * 1.4.7 までは、古い分の読み込みで跳んだ直後に「止める」を押すと、間を埋める途中で終わるか、止めた後の読み込みで跳んだまま残り、
+   * 遡り直してもその間を読まず、警告も出なかった(模擬ページで再現。止めずに遡れば抜けない)。
+   * 埋まったかは鎖で見る(prev と after が同じ鎖になれば、間を読んだということ。手で動かして読んだ分も埋まる)。
+   * 遡り直す前と書き出す前に、近くの読み残しを埋めに行き(mendTorn)、残った分は書き出しの警告に数える。キーの無い画面は今までどおり数えるだけ
+   */
+  var torn = [];
+  // 埋めに行くのは、今の位置から「跳んだ幅＋この画面数」までの読み残しだけ(止めてすぐ遡り直すときは届き、遡り進めた後の遠い所までは動かさない)
+  var MEND_NEAR = 4;
+  function sameChain(a, b) {
+    var seen = {};
+    a.forEach(function (k) { if (chainOf.has(k)) seen[chainOf.get(k)] = true; });
+    return b.some(function (k) { return seen[chainOf.get(k)] === true; });
+  }
+  function tear(prev) {
+    if (prev.seq || visSeq || !prev.keys.length || !visKeys.length) { gapEvents++; return; }
+    if (sameChain(prev.keys, visKeys)) return;
+    var dup = torn.some(function (h) { return sameChain(h.prev.keys, prev.keys) && sameChain(h.after, visKeys); });
+    if (!dup) torn.push({ prev: prev, after: visKeys.slice(), afterFb: lastFromBottom });
+  }
+  /** 埋まっていない読み残しのうち、order の from から後にかかる物の数(埋まった物は外す) */
+  function tornLeft(from) {
+    torn = torn.filter(function (h) { return !sameChain(h.prev.keys, h.after); });
+    return torn.filter(function (h) {
+      return h.prev.keys.concat(h.after).some(function (k) { return order.indexOf(k) >= (from || 0); });
+    }).length;
+  }
+  async function mendTorn(t, my) {
+    tornLeft();
+    for (var i = torn.length - 1; i >= 0 && my === runId; i--) {
+      var h = torn[i], fb = fromBottom(t);
+      if (h.prev.fb === null || h.afterFb === null || sameChain(h.prev.keys, h.after)) continue;
+      if (Math.abs(fb - h.prev.fb) > Math.abs(h.afterFb - h.prev.fb) + t.clientHeight * MEND_NEAR) continue;
+      moveDir = fb > h.prev.fb ? -1 : 1;   // fillGap は moveDir の逆へ戻りながら読むので、跳ぶ前に見えていた所の方へ向かう
+      await fillGap(t, h.prev, my, true);
+      moveDir = 0;
+    }
+    tornLeft();
   }
   /** 少しずつ下ろして、最新まで読み込む(最後の1画面を取りこぼさないため) */
   async function sweepDown() {
@@ -1133,6 +1175,13 @@
    * 最後の返答を作り直すとキーが変わるので、5 つのうち見つかったいちばん新しい物を使う
    */
   var LAST_KEY = 'userkit:talklog:last', LAST_KEEP = 5, LAST_MAX = 30;
+  /*
+   * 今回だけ最初から(1.4.8): 前回の終わりで止まっている間は「自動で遡る」が「最初まで遡る」になり、押すとこの回だけ前回の続きを使わない。
+   * 「前回の続きから」(opts.cont)は覚えて全部の部屋に効くので、1 つの部屋を取り直すために外すと、次の部屋も最初まで遡っていた(2026-12-07 ユーザー)。
+   * fromStart は覚えない。最初から書き出し終えたとき(途中までの書き出しは除く)・「止める」・パネルを開き直したときに戻す
+   */
+  var fromStart = false;
+  function useCont() { return opts.cont && !fromStart; }
   var CLIMB_CAP = 1000;   // 自動で遡るは、1 回でこの数の塊を読み込んだら止まる(続けるときはもう一度押す)
   /*
    * 遡る前の書き出しを防ぐ(1.4.5): 「書き出す」は、いちばん上(か前回の書き出しの終わり)まで来るか、「自動で遡る」を押した後でないと押せない。
@@ -1141,7 +1190,7 @@
    */
   var reachedTop = false, climbed = false, topAt = 0, topH = 0, TOP_WAIT = 6000;
   /** 書き出す範囲が最初(か前回の終わり)から始まるか */
-  function reachedStart() { return reachedTop || (opts.cont && prevEnd() >= 0) || !scroller(); }
+  function reachedStart() { return reachedTop || (useCont() && prevEnd() >= 0) || !scroller(); }
   function exportReady() { return climbed || reachedStart(); }
   /** 手でスクロールして、いちばん上に着いたか(idleScan から) */
   function watchTop() {
@@ -1191,12 +1240,14 @@
     var t = scroller();
     if (!t) { scan(); return; }
     setState('climbing');
-    var still = 0, from = order.length, ends = opts.cont ? lastKeys() : {}, stop = 'top';
+    var still = 0, from = order.length, ends = useCont() ? lastKeys() : {}, stop = 'top';
     scan();
     await autoDreams(my);
+    // 前に止めたはずみの読み残しがあれば、先に埋める(1.4.8)
+    if (torn.length) { await mendTorn(t, my); from = order.length; }
     while (my === runId) {
       // 前回の書き出しの終わりまで来た / 1 回で読み込む数の上限に来た
-      if (opts.cont && prevEnd(ends) >= 0) { stop = 'cont'; break; }
+      if (useCont() && prevEnd(ends) >= 0) { stop = 'cont'; break; }
       if (order.length - from >= CLIMB_CAP) { stop = 'paused'; break; }
       if (atTop(t)) {
         var h0 = t.scrollHeight, prev = snap();
@@ -1219,11 +1270,12 @@
     if (stop === 'top') reachedTop = true;
     setState(stop);
   }
-  function stopRun() { runId++; setState('ready'); }
+  // 止めたら前回の続きに戻す(最初まで遡る途中で止めても、前回の終わりから後を書き出せる。続けるときはもう一度「最初まで遡る」)
+  function stopRun() { runId++; fromStart = false; setState('ready'); }
 
   /* ------------------------------------------------------------ 書き出し */
   /** 書き出す範囲の始め。前回の続きからなら、前回の終わりの塊(重ねて 1 つ入れる)。無ければ最初から */
-  function collectFrom() { return opts.cont ? Math.max(0, prevEnd()) : 0; }
+  function collectFrom() { return useCont() ? Math.max(0, prevEnd()) : 0; }
   function collect() {
     var out = [];
     var seenMsg = {};
@@ -1345,11 +1397,14 @@
     setState('exporting');
     // 最後に、いちばん下まで一度通って取りこぼしを防ぐ
     if (!sawBottom) await sweepDown();
+    // 止めたはずみの読み残しを埋めてから集める(1.4.8)
+    var t = scroller();
+    if (t && torn.length) await mendTorn(t, ++runId);
     scan();
     var items = collect();
     if (!items.length) { setState('ready'); say('発言が見つかりませんでした。トーク画面で開いているか確かめてください。', true); return; }
-    var cont = opts.cont && prevEnd() >= 0;
-    var file = { name: fileName(), html: buildHtml(items, cont), n: items.length, cont: cont, keys: newestKeys(), partial: !reachedStart() };
+    var cont = useCont() && prevEnd() >= 0;
+    var file = { name: fileName(), html: buildHtml(items, cont), n: items.length, cont: cont, keys: newestKeys(), partial: !reachedStart(), torn: tornLeft(collectFrom()) };
     if (!inFrame()) { downloadHtml(file.name, file.html); saved(file); return; }
     // iframe の中ではファイルを保存できないので、親のページ(zeta-ai.io)で動いている talklog に渡す
     if (await saveViaHost(file)) { saved(file); return; }
@@ -1359,9 +1414,11 @@
   /** 保存できたら、次の「前回の続き」のために終わりを覚える(保存できたか分からない「共有」の取り消しでは覚えない) */
   function saved(file) {
     // 途中までの書き出しでは覚え直さない(覚えると、次の「前回の続きから」がこのファイルの前の間を飛ばす)
-    if (!file.partial) rememberEnd(file.keys);
+    // 最初から書き出し終えたら、次は前回の続きに戻す(途中までなら、もう一度遡ると最初まで続ける)
+    if (!file.partial) { rememberEnd(file.keys); fromStart = false; }
     doneCont = file.cont;
     donePartial = file.partial;
+    doneTorn = file.torn || 0;
     setState('done', file.n);
   }
 
@@ -1715,7 +1772,11 @@
     ui.guide = el('div', { class: 'guide' });
     var row = el('div', { class: 'row' });
     ui.climb = el('button', { class: 'b' }, '自動で遡る');
-    ui.climb.addEventListener('click', function () { state === 'climbing' ? stopRun() : climbUp(); });
+    ui.climb.addEventListener('click', function () {
+      if (state === 'climbing') { stopRun(); return; }
+      if (atPrevEnd()) fromStart = true;   // 「最初まで遡る」(1.4.8)
+      climbUp();
+    });
     ui.exp = el('button', { class: 'b pri' }, '書き出す');
     ui.exp.addEventListener('click', exportNow);
     row.appendChild(ui.climb);
@@ -1754,15 +1815,16 @@
     ui.root.appendChild(p);
   }
 
-  var msgOverride = null, doneCont = false, donePartial = false;
+  var msgOverride = null, doneCont = false, donePartial = false, doneTorn = 0;
   function say(text, warn) { msgOverride = { text: text, warn: !!warn }; updatePanel(); }
 
   function setState(s, n) {
     state = s;
     msgOverride = null;
     if (s === 'done') {
-      msgOverride = gapEvents
-        ? { warn: true, text: n + '件を書き出しました。ただし途中で読み飛ばした可能性があります(' + gapEvents + '回)。抜けがないかファイルを確かめ、足りなければ、もう一度ゆっくり遡ってから書き出してください。' }
+      var miss = gapEvents + doneTorn;   // キーの無い画面で読み飛ばした回数と、書き出す範囲に残った読み残し(1.4.8)
+      msgOverride = miss
+        ? { warn: true, text: n + '件を書き出しました。ただし途中で読み飛ばした可能性があります(' + miss + '回)。抜けがないかファイルを確かめ、足りなければ、もう一度ゆっくり遡ってから書き出してください。' }
         : doneCont
           ? { text: n + '件を書き出しました。前回の書き出しの最後の発言から後の分です。保存したファイルを開いて、前回の最後の発言と新しい発言が入っているか確かめてください。' }
           : donePartial
@@ -1782,6 +1844,9 @@
   function chatInFrame() {
     return !inFrame() && !!document.querySelector('iframe[src*="pingpong.ai"],iframe[name^="zeta-scene"]');
   }
+  /** 前回の書き出しの終わりまで来て待っているか。このとき「自動で遡る」は「最初まで遡る」になる(1.4.8) */
+  function atPrevEnd() { return (state === 'cont' || state === 'ready') && useCont() && prevEnd() >= 0; }
+  var CONT_TEXT = '前回の書き出しの最後の発言まで来ました。「書き出す」を押すと、そこから後を書き出します。最初から書き出すときは、「最初まで遡る」を押してください。最初まで遡るのはこの回だけで、次の回からはまた前回の続きから書き出します。';
 
   function updatePanel() {
     if (!ui || !ui.panel) return;
@@ -1794,14 +1859,14 @@
     else if (state === 'sweeping') text = 'いちばん新しい発言まで読み込んでいます…';
     else if (state === 'climbing') text = '上へ遡っています。止めたいときや、zeta の画面にエラーや制限の表示が出たときは「止める」を押してください。';
     else if (state === 'top') text = 'いちばん上まで来ました。「書き出す」を押してください。';
-    else if (state === 'cont') text = '前回の書き出しの最後の発言まで来ました。「書き出す」を押すと、そこから後を書き出します。最初から書き出すときは、「前回の続きから」を外して、もう一度「自動で遡る」を押してください。';
+    else if (state === 'cont') text = CONT_TEXT;
     else if (state === 'paused') text = CLIMB_CAP + '件を読み込んだので、いったん止めました。続けるときは、もう一度「自動で遡る」を押してください。';
     else if (state === 'exporting') text = '書き出しています…';
     else if (!visNow && chatInFrame()) { text = 'zeta の更新でトークが別の枠に移ったため、このページからはトークを読めません。talklog のページの手順で、ユーザースクリプトを入れて使ってください。'; warn = true; }
     else if (!visNow) { text = 'トークが見つかりません。zeta のトーク画面で開いてください。'; warn = true; }
-    else if (opts.cont && prevEnd() >= 0) text = '前回の書き出しの最後の発言まで来ました。「書き出す」を押すと、そこから後を書き出します。';
+    else if (useCont() && prevEnd() >= 0) text = CONT_TEXT;
     else if (climbed) text = '途中で止めました。続けるときは、もう一度「自動で遡る」を押してください。ここまで読み込んだ分だけを書き出すときは、「書き出す」を押してください。';
-    else if (opts.cont && lastList().length) text = '「自動で遡る」を押すか、手で上へゆっくりスクロールして、前回の書き出しの最後の発言まで戻ってください。戻ると「書き出す」を押せます。';
+    else if (useCont() && lastList().length) text = '「自動で遡る」を押すか、手で上へゆっくりスクロールして、前回の書き出しの最後の発言まで戻ってください。戻ると「書き出す」を押せます。';
     else text = '「自動で遡る」を押すか、手で上へゆっくりスクロールして、いちばん古い発言まで戻ってください。戻ると「書き出す」を押せます。手でスクロールしたときは、上の端で数秒待ってください。';
     ui.guide.textContent = text;
     ui.guide.className = 'guide' + (warn ? ' warn' : '');
@@ -1813,7 +1878,7 @@
     ui.msg.textContent = mg ? mg.text : '';
     ui.msg.style.display = mg ? '' : 'none';
     if (!ui.optMsg && msgLineKeys().length) renderOpts();
-    ui.climb.textContent = state === 'climbing' ? '止める' : '自動で遡る';
+    ui.climb.textContent = state === 'climbing' ? '止める' : atPrevEnd() ? '最初まで遡る' : '自動で遡る';
     // 遡る前は押せない(1.4.5)。自動で遡る間も押せない(遡る途中で書き出すと、遡り終わりの表示が書き出し後の表示を上書きしていた)
     ui.exp.disabled = state === 'exporting' || state === 'sweeping' || state === 'climbing' || !exportReady();
     ui.climb.disabled = state === 'exporting' || state === 'sweeping';
@@ -1861,6 +1926,7 @@
   }
   async function start() {
     showNotice(null);
+    fromStart = false;
     startWatching();
     setState('sweeping');
     await sweepDown();
@@ -1900,6 +1966,7 @@
       var chains = {};
       chainOf.forEach(function (c) { chains[c] = true; });
       return { blocks: order.length, gaps: gapEvents, chains: Object.keys(chains).length, keys: order.slice(),
+        torn: torn.map(function (h) { return { prev: h.prev.keys.slice(), after: h.after.slice(), fb: h.prev.fb, afterFb: h.afterFb }; }),
         dreams: { read: Array.from(dreams.keys()), tried: Array.from(dreamTried), cards: Array.from(dreamCards.keys()) },
         msgs: { lines: msgLineKeys(), read: Array.from(msgReads.keys()) } };
     }
