@@ -1,0 +1,258 @@
+/* useryear — 今年のまとめ。左にプレビュー(canvas)、右に入力と設定の欄。上の帯に「一覧／月ごと」と「画像を保存」
+   色と部品は kit.css に合わせる。書き出す画像の見た目は themes.js・themes2.js が決め、ここでは触らない */
+
+.yr-app {
+  --yr-stage: #dfdfe6;     /* プレビューの台。明るい見た目と暗い見た目のどちらの縁も見える灰色 */
+  --yr-top-h: 60px;
+  --yr-side-w: 400px;
+  max-width: 1280px; margin: 0 auto; padding: 22px 16px 8px;
+}
+.yr-app .page-head { margin-bottom: 0; }
+.yr-app .lead { max-width: 72ch; }
+.yr-app .ed-help { margin: 10px 0 0; }
+.yr-app .ed-help li { word-break: auto-phrase; }
+.yr-app svg:not(.icon) { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- 骨組み ---------- */
+.yr-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--yr-side-w);
+  grid-template-rows: auto auto;
+  column-gap: 18px;
+  align-items: start;
+  margin-top: 8px;
+}
+/* 上の帯: 共通バーの下に貼り付く */
+.yr-top {
+  grid-column: 1 / -1;
+  position: sticky; top: var(--kitbar-h); z-index: 30;
+  display: flex; align-items: center; gap: 12px;
+  height: var(--yr-top-h);
+  background: var(--bg);
+}
+.yr-spacer { flex: 1; }
+.yr-app .status { font-size: 13px; color: var(--muted); max-width: 320px; text-align: right; line-height: 1.4; }
+.yr-app .status[data-kind="error"] { color: var(--danger); font-weight: 700; }
+.yr-save { position: relative; flex: none; }
+.yr-save .btn svg { width: 18px; height: 18px; stroke-width: 1.9; }
+
+/* プレビューの台: 上の帯の下に貼り付き、中だけを動かす */
+.yr-app .stage {
+  grid-column: 1; grid-row: 2;
+  position: sticky; top: calc(var(--kitbar-h) + var(--yr-top-h));
+  height: calc(100vh - var(--kitbar-h) - var(--yr-top-h) - 16px);
+  height: calc(100dvh - var(--kitbar-h) - var(--yr-top-h) - 16px);
+  min-height: 420px;
+  overflow: auto; overscroll-behavior: contain;
+  scrollbar-gutter: stable;   /* 縦のつまみが出ても幅を変えない(変わると、描いた幅から 15px はみ出す) */
+  border-radius: 16px; background: var(--yr-stage);
+}
+.yr-app .side {
+  grid-column: 2; grid-row: 2;
+  padding: 0; min-width: 0;
+}
+
+/* ---------- 切り替え(ラジオとボタンの両方。見た目は kit.css の .seg と同じ) ---------- */
+.yr-seg { display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 2px; border-radius: 11px; background: var(--soft); border: 1px solid var(--line); }
+.yr-seg > button, .yr-seg > label > span {
+  display: block; min-height: 34px; padding: 7px 13px;
+  border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+  font-size: 13px; font-weight: 700; line-height: 20px; color: var(--muted); white-space: nowrap;
+}
+.yr-seg > button:hover, .yr-seg > label:hover > span { color: var(--text); }
+.yr-seg > label { position: relative; display: block; }
+.yr-seg > label > input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.yr-seg > button[aria-checked="true"], .yr-seg > label > input:checked + span {
+  background: var(--surface); color: var(--primary-dark); box-shadow: 0 1px 3px rgba(60, 50, 140, .18);
+}
+.yr-seg > label > input:focus-visible + span { outline: 3px solid rgba(109, 93, 252, .45); outline-offset: 1px; }
+.seg-view > button { min-width: 76px; padding: 8px 16px; font-size: 14px; }
+
+/* ---------- 横のタブ(中身・見た目) ---------- */
+.yr-app .side-tabs {
+  position: sticky; top: calc(var(--kitbar-h) + var(--yr-top-h)); z-index: 3;
+  display: flex; gap: 4px; padding: 0 20px;
+  background: var(--surface); border-bottom: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.yr-app .side-tabs button {
+  position: relative; padding: 14px 8px 12px; margin-right: 12px;
+  border: 0; background: none; font-size: 15px; font-weight: 700; color: var(--muted);
+}
+.yr-app .side-tabs button:hover { color: var(--text); }
+.yr-app .side-tabs button[aria-selected="true"] { color: var(--primary-dark); }
+.yr-app .side-tabs button[aria-selected="true"]::after {
+  content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; border-radius: 2px 2px 0 0; background: var(--primary);
+}
+.yr-app .pane { padding: 8px 20px 40px; }
+
+/* ---------- 入力欄(欄の見た目は kit.css の input・textarea) ---------- */
+.yr-app .group { border: 0; margin: 0; padding: 16px 0 8px; min-width: 0; }
+.yr-app .group-title { font-size: 14px; font-weight: 700; color: var(--heading); margin: 24px 0 4px; padding: 0; }
+.yr-app .group > .group-title { margin-top: 8px; margin-bottom: 12px; }
+.yr-app legend.group-title { float: left; width: 100%; }
+.yr-app legend.group-title + * { clear: both; }
+.yr-field { display: block; margin: 0 0 14px; }
+.yr-field > span { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.yr-field small, .yr-app .note { display: block; font-size: 12.5px; line-height: 1.6; color: var(--muted); margin-top: 6px; }
+.yr-app .note { margin: 0 0 12px; }
+.yr-app .note-after { margin: 10px 0 0; }
+.yr-app .note-after:empty { display: none; }
+.yr-field input, .yr-field textarea { display: block; font-size: 16px; }
+.yr-field textarea { min-height: 120px; line-height: 1.8; }
+.yr-app .row-2 { display: grid; grid-template-columns: 112px 1fr; gap: 12px; }
+.yr-app .check { display: flex; margin: 6px 0 4px; font-size: 14px; }
+.yr-app .opt { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.yr-app .opt-label { font-size: 13px; font-weight: 700; }
+.yr-app .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.yr-app .group-backup .btn-row + .btn-row { margin-top: 8px; }
+.yr-app .yr-danger { color: var(--danger); }
+.yr-app .yr-danger:hover:not(:disabled) { background: #fdf0f3; color: var(--danger); }
+
+/* ---------- 十二か月 ---------- */
+.yr-app .months { list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.yr-app .mon { border-bottom: 1px solid var(--line); }
+.yr-app .mon-h { margin: 0; font: inherit; }
+.yr-app .mon-head {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 20px; align-items: center; gap: 10px;
+  width: 100%; min-height: 52px; padding: 8px 6px;
+  border: 0; background: none; text-align: left;
+}
+.yr-app .mon-head:hover { background: var(--soft); }
+.yr-app .mon-num { font-weight: 700; font-size: 16px; color: var(--primary-dark); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.yr-app .mon-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yr-app .mon.is-empty .mon-title { color: var(--muted); }
+.yr-app .mon.is-empty .mon-num { color: var(--muted); }
+.yr-app .mon-count { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.yr-app .chev { width: 20px; height: 20px; color: var(--muted); transition: transform .2s; }
+.yr-app .mon.is-open .chev { transform: rotate(180deg); color: var(--primary-dark); }
+.yr-app .mon-body { padding: 6px 6px 20px 50px; }
+.yr-app .mon.is-open { box-shadow: inset 3px 0 0 var(--primary); }
+.yr-hint { color: var(--muted); }
+
+/* ---------- 見た目 ---------- */
+.yr-app .themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.yr-app .theme { position: relative; display: block; cursor: pointer; }
+.yr-app .theme input { position: absolute; opacity: 0; }
+.yr-app .theme-pic {
+  display: block; aspect-ratio: 1 / 1.05; overflow: hidden;
+  border-radius: 8px; background: var(--soft);
+  box-shadow: 0 0 0 1px var(--line);
+  transition: box-shadow .15s;
+}
+.yr-app .theme-pic canvas { display: block; width: 100%; height: 100%; }
+.yr-app .theme:hover .theme-pic { box-shadow: 0 0 0 1px var(--line-strong); }
+.yr-app .theme input:checked + .theme-pic { box-shadow: 0 0 0 2.5px var(--primary); }
+.yr-app .theme input:focus-visible + .theme-pic { outline: 3px solid rgba(109, 93, 252, .45); outline-offset: 3px; }
+.yr-app .theme-name { display: block; margin-top: 8px; font-size: 13.5px; font-weight: 700; }
+.yr-app .theme input:checked ~ .theme-name { color: var(--primary-dark); }
+.yr-app .theme-note { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); margin-top: 2px; }
+
+.yr-app .swatches { display: flex; flex-wrap: wrap; gap: 8px 2px; }
+.yr-app .sw { position: relative; display: grid; justify-items: center; gap: 4px; width: 46px; cursor: pointer; }
+.yr-app .sw input[type="radio"] { position: absolute; opacity: 0; }
+.yr-app .sw input[type="color"] { position: absolute; inset: 0 0 auto; width: 46px; height: 34px; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.yr-app .sw-dot {
+  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+  background: var(--c); box-shadow: inset 0 0 0 1px rgba(0,0,0,.12);
+  outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s;
+}
+.yr-app .sw-custom .sw-dot { background: conic-gradient(from 90deg, #d9534f, #e0a33a, #6fae5c, #3c8ec9, #7a5cc9, #d9534f); }
+.yr-app .sw-custom.is-on .sw-dot { background: var(--c); }
+.yr-app .sw-custom .sw-dot svg { width: 16px; height: 16px; color: #fff; stroke-width: 2; }
+.yr-app .sw-custom.is-on .sw-dot svg { display: none; }
+.yr-app .sw input:checked + .sw-dot, .yr-app .sw-custom.is-on .sw-dot { outline-color: var(--primary); }
+.yr-app .sw input:focus-visible + .sw-dot { outline-color: var(--primary); outline-style: dashed; }
+.yr-app .sw-name { font-size: 12px; color: var(--muted); }
+
+/* ---------- プレビュー ---------- */
+.yr-app .stage-inner {
+  display: flex; flex-direction: column; align-items: center; gap: 28px;
+  padding: 32px 32px 64px;
+}
+.yr-app .sheet { margin: 0; line-height: 0; }
+.yr-app .sheet canvas {
+  display: block; background: #fff;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 18px 40px -18px rgba(30,20,60,.45);
+}
+.yr-app .month-nav {
+  position: sticky; top: 0; z-index: 2;
+  display: none; align-items: center; justify-content: center; gap: 16px;
+  padding: 14px 0 10px;
+  background: linear-gradient(var(--yr-stage) 70%, rgba(223, 223, 230, 0));
+}
+.yr-work[data-view="month"] .month-nav { display: flex; }
+.yr-work[data-view="month"] .stage-inner { padding-top: 12px; }
+.yr-app .month-nav-label { display: flex; align-items: baseline; gap: 10px; min-width: 200px; justify-content: center; }
+.yr-app .month-nav-label b { font-size: 17px; }
+.yr-app .month-nav-label span { font-size: 14px; color: var(--muted); }
+.yr-app .month-nav-label em { font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--primary-dark); padding: 1px 9px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 99px; }
+.yr-app .icon-btn {
+  width: 40px; height: 40px; display: inline-grid; place-items: center; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--primary-dark);
+}
+.yr-app .icon-btn svg { width: 20px; height: 20px; stroke-width: 1.9; }
+.yr-app .icon-btn:hover { background: var(--soft); }
+
+/* ---------- 保存の選び ---------- */
+.yr-app .menu {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 40;
+  min-width: 272px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: var(--shadow-float);
+}
+.yr-app .menu button {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+  width: 100%; padding: 11px 12px; border: 0; border-radius: 10px; background: none; text-align: left; font-size: 14.5px; font-weight: 700;
+}
+.yr-app .menu button:hover, .yr-app .menu button:focus-visible { background: var(--soft); outline: none; }
+.yr-app .menu small { font-size: 12.5px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+
+/* ---------- スマホ(下のタブで中身・見た目・プレビューを切り替える) ---------- */
+.yr-app .mobile-nav { display: none; }
+
+@media (max-width: 899px) {
+  .yr-app { --yr-top-h: 56px; padding: 18px 12px 8px; }
+  body { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+  .yr-work { grid-template-columns: minmax(0, 1fr); }
+  .yr-app .stage, .yr-app .side { grid-column: 1; grid-row: 2; }
+  .yr-app .stage { position: static; height: auto; min-height: 0; overflow: visible; border-radius: 14px; }
+  .yr-app .month-nav { position: sticky; top: calc(var(--kitbar-h) + var(--yr-top-h)); border-radius: 14px 14px 0 0; }
+  .yr-app .status {
+    position: absolute; top: calc(100% + 4px); right: 0; z-index: 41;
+    background: var(--surface); padding: 6px 12px; border-radius: 10px; box-shadow: var(--shadow-float);
+  }
+  .yr-app .status:empty { display: none; }
+  .yr-app .side-tabs { display: none; }
+  .yr-app .pane { padding: 8px 16px 32px; }
+  .yr-work[data-pane="preview"] .side { display: none; }
+  .yr-work:not([data-pane="preview"]) .stage { display: none; }
+  .yr-app .stage-inner { padding: 18px 12px 32px; gap: 18px; }
+  .yr-app .mobile-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    background: rgba(255, 255, 255, .96); backdrop-filter: blur(8px);
+    border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .yr-app .mobile-nav button {
+    display: grid; justify-items: center; gap: 2px; padding: 8px 0 6px;
+    border: 0; background: none; font-size: 12px; font-weight: 700; color: var(--muted);
+  }
+  .yr-app .mobile-nav svg { width: 24px; height: 24px; }
+  .yr-app .mobile-nav .fill { fill: currentColor; stroke: none; opacity: .25; }
+  .yr-app .mobile-nav button[aria-pressed="true"] { color: var(--primary-dark); }
+  .yr-app .themes { gap: 10px; }
+  .yr-app .mon-body { padding-left: 6px; }
+  .yr-app .menu { position: fixed; top: calc(var(--kitbar-h) + var(--yr-top-h) + 4px); right: 12px; left: auto; }
+}
+@media (max-width: 420px) {
+  #saveBtn span { display: none; }
+  #saveBtn { width: 46px; padding: 0; }
+}
+
+@media (pointer: coarse) {
+  .yr-seg > button, .yr-seg > label > span { min-height: 40px; line-height: 26px; }
+  .yr-app .icon-btn { width: 44px; height: 44px; }
+  .yr-app .btn { min-height: 44px; }
+}

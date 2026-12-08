@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>useryear — 今年のまとめ</title>
+  <meta name="description" content="一月から十二月までの出来事を書いて、1 年を 1 枚にまとめた一覧と、月ごとの画像（PNG）で保存します。">
+  <meta name="theme-color" content="#d0507a">
+  <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- 画像の書体。どれも Google Fonts の SIL Open Font License 1.1。字の分割ファイルは、使う字だけを document.fonts.load で読む -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=Shippori+Mincho+B1:wght@500;600;700;800&family=Zen+Old+Mincho:wght@400;500;700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@400;500;700&family=Instrument+Serif:ital@0;1&family=UnifrakturCook:wght@700&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=Zen+Antique&family=BIZ+UDPMincho:wght@400;700&family=Cinzel:wght@400..700&family=Murecho:wght@300;400;500&family=Inter+Tight:wght@300;400;800&display=swap">
+  <link rel="stylesheet" href="../assets/kit.css">
+  <link rel="stylesheet" href="../assets/editor.css">
+  <link rel="stylesheet" href="useryear.css">
+</head>
+<body>
+<main class="yr-app">
+  <div class="page-head">
+    <div>
+      <h1>今年のまとめ</h1>
+      <p class="lead">一月から十二月までの出来事を書いて、1 年を 1 枚にまとめた一覧と、月ごとの画像（PNG）で保存します。書いた中身はこのブラウザの中にだけ残し、どこにも送りません。</p>
+    </div>
+  </div>
+  <div id="help"></div>
+
+  <div class="yr-work" id="yrWork" data-view="year" data-pane="content">
+    <div class="yr-top">
+      <div class="yr-seg seg-view" role="radiogroup" aria-label="プレビューの種類">
+        <button type="button" role="radio" aria-checked="true" data-view="year">一覧</button>
+        <button type="button" role="radio" aria-checked="false" data-view="month">月ごと</button>
+      </div>
+      <span class="yr-spacer"></span>
+      <span class="status" id="status" aria-live="polite"></span>
+      <div class="yr-save">
+        <button type="button" class="btn btn-primary" id="saveBtn" aria-haspopup="menu" aria-expanded="false" aria-label="画像を保存">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>
+          <span>画像を保存</span>
+        </button>
+        <div class="menu" id="saveMenu" role="menu" hidden></div>
+      </div>
+    </div>
+
+    <section class="stage" id="stageWrap" aria-label="プレビュー">
+      <div class="month-nav" id="monthNav">
+        <button type="button" class="icon-btn" id="prevMonth" aria-label="前の月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+        <div class="month-nav-label" id="monthLabel" aria-live="polite"></div>
+        <button type="button" class="icon-btn" id="nextMonth" aria-label="次の月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+      </div>
+      <div class="stage-inner" id="stage"></div>
+    </section>
+
+    <aside class="side panel" aria-label="入力と設定">
+      <div class="side-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-content" aria-controls="pane-content" aria-selected="true" data-pane="content">中身</button>
+        <button type="button" role="tab" id="tab-style" aria-controls="pane-style" aria-selected="false" data-pane="style">見た目</button>
+      </div>
+
+      <section class="pane" id="pane-content" role="tabpanel" aria-labelledby="tab-content">
+        <div class="group">
+          <div class="row-2">
+            <label class="yr-field field-year"><span>年</span><input type="text" inputmode="numeric" data-k="year" maxlength="12" autocomplete="off"></label>
+            <label class="yr-field"><span>名前</span><input type="text" data-k="name" maxlength="40" autocomplete="off"></label>
+          </div>
+          <label class="yr-field"><span>題</span><input type="text" data-k="title" maxlength="60" autocomplete="off"></label>
+          <label class="yr-field"><span>英字の題</span><input type="text" data-k="en" maxlength="40" autocomplete="off" lang="en" spellcheck="false"><small>英字新聞と大理石の見た目で使います。英字新聞では、空のとき「The Year in Review」が入ります。</small></label>
+          <label class="yr-field"><span>題に添える一行</span><input type="text" data-k="note" maxlength="120" autocomplete="off"></label>
+          <label class="yr-field"><span>いちばん下の一行</span><input type="text" data-k="footer" maxlength="80" autocomplete="off"><small>ハッシュタグや作品名などを書く欄です。どの画像にも入ります。</small></label>
+        </div>
+
+        <h2 class="group-title">十二か月</h2>
+        <ol class="months" id="months"></ol>
+
+        <h2 class="group-title">控え</h2>
+        <div class="group group-backup">
+          <p class="note">書いた中身はこの端末のブラウザの中にだけ自動で残ります。別の端末へ移すときや、念のための控えには、ファイルに書き出してください。</p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-outline btn-sm" id="exportJson">控えを書き出す</button>
+            <label class="btn btn-outline btn-sm" for="importJson">控えを読み込む</label>
+            <input type="file" id="importJson" accept="application/json,.json" class="sr-only">
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-ghost btn-sm" id="loadSample">見本を入れる</button>
+            <button type="button" class="btn btn-ghost btn-sm yr-danger" id="clearAll">すべて消す</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane" id="pane-style" role="tabpanel" aria-labelledby="tab-style" hidden>
+        <fieldset class="group">
+          <legend class="group-title">見た目</legend>
+          <div class="themes" id="themes"></div>
+        </fieldset>
+
+        <fieldset class="group" id="accentGroup">
+          <legend class="group-title">差し色</legend>
+          <div class="swatches" id="swatches"></div>
+          <small class="note note-after" id="accentNote"></small>
+        </fieldset>
+
+        <fieldset class="group" id="paperGroup">
+          <legend class="group-title">紙</legend>
+          <div class="yr-seg" data-s="paper">
+            <label><input type="radio" name="paper" value="light"><span>朝刊（明るい紙）</span></label>
+            <label><input type="radio" name="paper" value="dark"><span>夜刷り（暗い紙）</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group" id="stoneGroup">
+          <legend class="group-title">石</legend>
+          <div class="yr-seg" data-s="stone">
+            <label><input type="radio" name="stone" value="black"><span>黒</span></label>
+            <label><input type="radio" name="stone" value="white"><span>白</span></label>
+            <label><input type="radio" name="stone" value="green"><span>深緑</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group" id="toneGroup">
+          <legend class="group-title">地の色</legend>
+          <div class="yr-seg" data-s="tone">
+            <label><input type="radio" name="tone" value="dark"><span>暗い</span></label>
+            <label><input type="radio" name="tone" value="light"><span>明るい</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group" id="paletteGroup">
+          <legend class="group-title">色票の色</legend>
+          <div class="yr-seg" data-s="palette">
+            <label><input type="radio" name="palette" value="season"><span>季節の色</span></label>
+            <label><input type="radio" name="palette" value="accent"><span>差し色の濃淡</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend class="group-title">文字</legend>
+          <div class="opt" id="bodyFontRow"><span class="opt-label" id="lb-body">本文の書体</span>
+            <div class="yr-seg" data-s="bodyFont" role="radiogroup" aria-labelledby="lb-body">
+              <label><input type="radio" name="bodyFont" value="sans"><span>ゴシック</span></label>
+              <label><input type="radio" name="bodyFont" value="serif"><span>明朝</span></label>
+            </div>
+          </div>
+          <div class="opt"><span class="opt-label" id="lb-size">本文の大きさ</span>
+            <div class="yr-seg" data-s="size" role="radiogroup" aria-labelledby="lb-size">
+              <label><input type="radio" name="size" value="s"><span>小</span></label>
+              <label><input type="radio" name="size" value="m"><span>中</span></label>
+              <label><input type="radio" name="size" value="l"><span>大</span></label>
+            </div>
+          </div>
+          <div class="opt"><span class="opt-label" id="lb-ms">月の書き方</span>
+            <div class="yr-seg" data-s="monthStyle" role="radiogroup" aria-labelledby="lb-ms">
+              <label><input type="radio" name="monthStyle" value="en"><span>January</span></label>
+              <label><input type="radio" name="monthStyle" value="wa"><span>睦月</span></label>
+              <label><input type="radio" name="monthStyle" value="num"><span>数字だけ</span></label>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend class="group-title">一覧</legend>
+          <div class="opt"><span class="opt-label" id="lb-layout">並べ方</span>
+            <div class="yr-seg" data-s="layout" role="radiogroup" aria-labelledby="lb-layout">
+              <label><input type="radio" name="layout" value="tall"><span>2 列</span></label>
+              <label><input type="radio" name="layout" value="std"><span>3 列</span></label>
+              <label><input type="radio" name="layout" value="wide"><span>4 列</span></label>
+            </div>
+          </div>
+          <div class="opt"><span class="opt-label" id="lb-ex">本文の長さ</span>
+            <div class="yr-seg" data-s="excerpt" role="radiogroup" aria-labelledby="lb-ex">
+              <label><input type="radio" name="excerpt" value="short"><span>4 行</span></label>
+              <label><input type="radio" name="excerpt" value="mid"><span>8 行</span></label>
+              <label><input type="radio" name="excerpt" value="full"><span>全文</span></label>
+            </div>
+          </div>
+          <div class="opt"><span class="opt-label" id="lb-start">始まりの月</span>
+            <div class="yr-seg" data-s="start" role="radiogroup" aria-labelledby="lb-start">
+              <label><input type="radio" name="start" value="1"><span>1 月</span></label>
+              <label><input type="radio" name="start" value="4"><span>4 月</span></label>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" data-s="hideEmpty"><span>書いていない月は出さない</span></label>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend class="group-title">月ごとの 1 枚</legend>
+          <div class="opt"><span class="opt-label" id="lb-ratio">縦横</span>
+            <div class="yr-seg" data-s="pageRatio" role="radiogroup" aria-labelledby="lb-ratio">
+              <label><input type="radio" name="pageRatio" value="4:5"><span>4:5</span></label>
+              <label><input type="radio" name="pageRatio" value="9:16"><span>9:16</span></label>
+              <label><input type="radio" name="pageRatio" value="free"><span>文に合わせる</span></label>
+            </div>
+          </div>
+          <small class="note">4:5 と 9:16 では、入りきらない本文を次の画像へ送ります。</small>
+        </fieldset>
+      </section>
+    </aside>
+  </div>
+
+  <nav class="mobile-nav" aria-label="画面の切り替え">
+    <button type="button" data-mpane="content" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19.5l1-4L15.5 6a1.8 1.8 0 012.5 2.5L8.5 18z"/><path d="M13.5 8l2.5 2.5"/></svg><span>中身</span></button>
+    <button type="button" data-mpane="style" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15"/><path d="M12 4.5a7.5 7.5 0 010 15z" class="fill"/></svg><span>見た目</span></button>
+    <button type="button" data-mpane="preview" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="1.2"/><path d="M8 8h8M8 11.5h8M8 15h5"/></svg><span>プレビュー</span></button>
+  </nav>
+</main>
+
+<script src="../assets/kit.js"></script>
+<script src="typeset.js"></script>
+<script src="themes.js"></script>
+<script src="marble.js"></script>
+<script src="themes2.js"></script>
+<script src="sample.js"></script>
+<script src="useryear.js"></script>
+</body>
+</html>

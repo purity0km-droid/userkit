@@ -18,6 +18,7 @@ AIチャット「zeta」のための非公式ツール集です。
 | usersnap | userの写真をチェキ風のフチと落書きで仕上げ、そのままの1枚と落書きした1枚をL判に並べて、JPEG・PNG・レイヤーに分けたPSDで保存。2L判には1枚ずつ実寸のまま3枚並べられる |
 | usermovie | 写真に映画の字幕と黒帯を重ねて、画像（PNG）で保存。字幕はtalklogのログから選べ、英語の字幕と縦書きの字幕も付けられる。カットを縦に並べた1枚で、会話の流れも見せられる。カットを順に映して字幕を替えていく動画（MP4・GIF）でも保存でき、最後にエンドロールを流せる |
 | usertune | 手元の曲と絵から、レコードが回る音つきの動画（MP4）を作って保存。使う範囲は曲を聞きながら決められ、曲のサビを自動で見つけて、サビの間は絵にスポットライトを当てる。形は正方形・縦長・横長から選べる。最初のコマは画像（PNG）でも保存できる |
+| useryear | 一月から十二月までの出来事を書いて、1年を1枚にまとめた一覧と、月ごとの画像（PNG）で保存。見た目は時刻表・夜の誌面・色見本帳・英字新聞・大理石・シンプルの6種類から選べる。一覧に入りきらない長い本文は、続きを月ごとの1枚に入れる |
 | usermask | スクショのユーザー名・アイコンを、なぞるだけで隠す。登録した名前・アイコンは次の画像から自動で見つける |
 | talklog | zeta（Web版）のトークを、吹き出しのまま読めるHTMLファイルに保存。書き出したログの閲覧・テキスト化も |
 | charplot | zetaのプロットを編集画面と同じタブの並びに貼って、ブラウザに保存。紹介ページは記法を選んでマークダウンで書き、zetaに近い見え方で確かめてからコピーできる。イントロのプレビュー、前の版との見比べ、復元用ファイルの書き出しも |
@@ -90,4 +91,4 @@ python -m http.server 5175
 
 PNG書き出し（userpair / userline / usermix / usersns / usercard）には [html-to-image](https://github.com/bubkoo/html-to-image)（MIT）を CDN から読み込んで使っています。
 PSD書き出し（usersnap）には [ag-psd](https://github.com/Agamnentzar/ag-psd)（MIT）を CDN から読み込んで使っています。
-ジャケット（usermix）と字幕（usermovie）の書体は Google Fonts から読み込んで使っています。字幕の英語の書体（Arimo・Inter・Atkinson Hyperlegible Next・Jost・EB Garamond・Courier Prime）と BIZ UDPゴシックは、どれも SIL Open Font License 1.1 です。しねきゃぷしょんは作者の配布条件に沿って、assets/fonts/cinecaption/ に説明書きと一緒に同梱しています。作者は chiphead 氏で、ひらがなのデザインは雑念の塊氏です。主題歌（usertune）の英字の書体は Google Fonts から読み込んで使っています。用意した 48 種のうち、Yellowtail・Homemade Apple・Special Elite は Apache License 2.0、ほかは SIL Open Font License 1.1 です。和字の Zen Kaku Gothic New も SIL Open Font License 1.1 です。ほかのフォントのファイルはこのリポジトリに含めていません。
+ジャケット（usermix）と字幕（usermovie）の書体は Google Fonts から読み込んで使っています。字幕の英語の書体（Arimo・Inter・Atkinson Hyperlegible Next・Jost・EB Garamond・Courier Prime）と BIZ UDPゴシックは、どれも SIL Open Font License 1.1 です。しねきゃぷしょんは作者の配布条件に沿って、assets/fonts/cinecaption/ に説明書きと一緒に同梱しています。作者は chiphead 氏で、ひらがなのデザインは雑念の塊氏です。主題歌（usertune）の英字の書体は Google Fonts から読み込んで使っています。用意した 48 種のうち、Yellowtail・Homemade Apple・Special Elite は Apache License 2.0、ほかは SIL Open Font License 1.1 です。和字の Zen Kaku Gothic New も SIL Open Font License 1.1 です。今年のまとめ（useryear）の画像の書体は Google Fonts から読み込んで使っています。IBM Plex Sans JP・IBM Plex Sans Condensed・Shippori Mincho B1・Zen Old Mincho・Zen Kaku Gothic New・Bodoni Moda・Noto Sans JP・Noto Serif JP・Instrument Serif・UnifrakturCook・Old Standard TT・Zen Antique・BIZ UDPMincho・Cinzel・Murecho・Inter Tight の 16 種で、どれも SIL Open Font License 1.1 です。ほかのフォントのファイルはこのリポジトリに含めていません。
