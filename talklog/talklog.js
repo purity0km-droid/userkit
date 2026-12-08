@@ -24,12 +24,21 @@
   const fileIn = document.getElementById('log-file');
   const view = document.getElementById('log-view');
   document.getElementById('open-log').addEventListener('click', () => fileIn.click());
+  // 日記とスマホのファイル(1.5.0〜。JSON は id="talklog-plugins")は、ここでは読まず Talklog Viewer の「日記とスマホ」を案内する
+  const PLUG_URL = 'https://purity0km-droid.github.io/log-viewer/#plugins';
+  const isPlugFile = (text) => /<script[^>]*id=["']talklog-plugins["']/i.test(text) || /^\s*\{[^]{0,200}"kind"\s*:\s*"plugins"/.test(text);
   fileIn.addEventListener('change', async () => {
     const f = fileIn.files[0];
     fileIn.value = '';
     if (!f) return;
     try {
-      showLog(parseLog(await f.text(), f.name));
+      const text = await f.text();
+      if (isPlugFile(text)) {
+        view.replaceChildren(h('p.field-error', '日記とスマホのファイルはここでは読めません。',
+          h('a', { href: PLUG_URL, target: '_blank', rel: 'noopener' }, 'Talklog Viewer の「日記とスマホ」'), 'で読めます。'));
+        return;
+      }
+      showLog(parseLog(text, f.name));
     } catch (e) {
       view.replaceChildren(h('p.field-error', e.message));
     }

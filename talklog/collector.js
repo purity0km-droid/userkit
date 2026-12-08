@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.6.0';
+  var VER = '1.6.1';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -1688,6 +1688,9 @@
       return '<p' + (action ? ' class="act"' : '') + '>' + h + '</p>';
     }).filter(Boolean).join('');
   }
+  // 日記とスマホを開いている間は見出しが見つからず、題が「zeta」になっていた(2026-12-08 の実際の書き出し)。
+  // トーク画面で見つけたトーク名を覚えておき、見つからないときに使う(1.6.1。読み取りのたびに idleScan で覚え直す)
+  var roomTitle = '';
   function pageTitle() {
     var t = (document.title || '').replace(/\s*[-|｜]\s*zeta.*$/i, '').trim();
     // zeta のページタイトルは「zeta」だけなので、画面上部のヘッダーにあるトーク名を使う
@@ -1696,7 +1699,9 @@
       var hd = document.querySelector(SC('Header') + ' .title16') || document.querySelector(SC('Header') + ' .truncate') ||
         document.querySelector('.title16.truncate');
       if (hd && hd.textContent.trim()) t = hd.textContent.trim();
+      else if (roomTitle) t = roomTitle;
     }
+    if (t && !/^zeta$/i.test(t)) roomTitle = t;
     return t || 'トーク';
   }
 
@@ -2449,7 +2454,7 @@
     if (!timer) timer = setInterval(idleScan, 700);
   }
   // 自動で動かしている間は stepBy が重なりを確かめるので、ここでの読み取りは読み飛ばしとして数えない
-  function idleScan() { scan(state === 'sweeping' || state === 'climbing' || state === 'exporting'); watchTop(); }
+  function idleScan() { scan(state === 'sweeping' || state === 'climbing' || state === 'exporting'); watchTop(); pageTitle(); }
   var pendingScan = 0;
   function schedule() {
     if (pendingScan) return;

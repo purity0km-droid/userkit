@@ -445,6 +445,13 @@
     window.__truthDiary = () => Object.entries(DIARY).flatMap(([name, list]) => list.map((d) => ({ name, nth: d.seq + '番目の記録', seq: d.seq, title: d.title,
       paragraphs: d.paragraphs.map((p) => p.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n')) })));
     window.__diaryOpened = 0;
+    // 実際の zeta では、日記とスマホを開いている間は見出しの .title16 が見つからない(2026-12-08 の書き出し 3 本の題が「zeta」)。
+    // 同じにするため、開いている間は見出しを外し、閉じたら戻す(talklog 1.6.1 の確かめ用)
+    const hideHead = (root) => {
+      const hd = document.querySelector('.title16'); if (!hd) return;
+      const mark = document.createComment('title16'); hd.replaceWith(mark);
+      new MutationObserver((_, ob) => { if (!root.isConnected) { mark.replaceWith(hd); ob.disconnect(); } }).observe(document.body, { childList: true });
+    };
     function openDiary() {
       if (document.querySelector('[data-testid="character-diary-safe-area"]')) return;
       const root = E('div', 'flex size-full flex-col'); root.setAttribute('data-testid', 'character-diary-safe-area');
@@ -486,7 +493,7 @@
         main.replaceChildren(view, dots, nav);
         draw();
       };
-      document.body.append(root);
+      document.body.append(root); hideHead(root);
       pick();
     }
     window.__openDiary = openDiary;
@@ -537,7 +544,7 @@
       root.style.cssText = 'position:fixed;inset:0;z-index:50;background:#000;color:#eee;display:flex;flex-direction:column;font-size:14px';
       const stage = E('div', 'relative flex min-h-0 flex-1 flex-col'); stage.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden';
       root.append(stage);
-      document.body.append(root);
+      document.body.append(root); hideHead(root);
       const btn = (t, f, cls) => { const b = E('button', cls || '', t); b.type = 'button'; b.onclick = f; b.style.cssText = 'border:0;border-radius:10px;background:#2b2b30;color:#eee;padding:6px 10px;margin:3px;cursor:pointer'; return b; };
       const names = Object.keys(PEEK);
       let idx = 0, cur = null;
