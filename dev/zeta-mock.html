@@ -400,6 +400,31 @@
     document.body.classList.add('scene');
     list.setAttribute('role', 'log');
     document.querySelector('.bar b').replaceWith(E('span', 'min-w-0 truncate title16 text-white', '模擬トーク(黒羽 蓮)'));
+    // 入力欄(talklog 1.4.9)。zeta と同じく左端にプラグインのボタンがあり、押すと下からプラグインの一覧が出る(「スマホを開く」でスマホの画面)。
+    // talklog のパネルが画面の下に重なって押せなかった(2026-12-08 ユーザー)のを、たたんで押せるかを確かめる
+    const plug = E('button', 'relative flex shrink-0', '＋'); plug.type = 'button'; plug.setAttribute('aria-label', 'プラグイン');
+    plug.style.cssText = 'width:36px;height:36px;border-radius:50%;border:0;background:#2b2b30;color:#eee;font-size:20px;cursor:pointer';
+    const field = E('div', 'flex-1', 'メッセージを入力'); field.style.cssText = 'flex:1;height:36px;border-radius:18px;background:#232327;color:#777;font-size:13px;line-height:36px;padding:0 14px';
+    const comp = E('div', 'composer', plug, field);
+    comp.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:8px;padding:0 10px;background:#1e1e21;border-top:1px solid #333;z-index:5';
+    document.body.append(comp);
+    list.style.bottom = '56px';
+    window.__plugOpened = 0;
+    plug.onclick = () => {
+      window.__plugOpened++;
+      if (document.querySelector('[data-testid="action-panel-grid"]')) return;
+      const phone = E('button', '', 'スマホを開く'); phone.type = 'button';
+      phone.style.cssText = 'height:72px;border-radius:12px;border:0;background:#2b2b30;color:#eee;cursor:pointer';
+      const grid = E('div', 'grid gap-4 grid-cols-2', phone); grid.setAttribute('data-testid', 'action-panel-grid');
+      grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:12px';
+      const sheet = E('section', 'flex flex-col gap-6 pb-2', E('h2', 'heading1 text-gray-200', 'プラグイン'), grid); sheet.setAttribute('role', 'dialog');
+      sheet.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:16px 16px 24px;background:#1e1e21;border-radius:18px 18px 0 0;z-index:40';
+      const back = E('div', 'pointer-events-auto'); back.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:39';
+      const shut = () => { sheet.remove(); back.remove(); };
+      back.onclick = shut;
+      phone.onclick = () => { shut(); window.__msgOpened++; openPhone(); };
+      document.body.append(back, sheet);
+    };
   }
   const inner = document.createElement('div');
   if (REVERSE) { list.style.display = 'flex'; list.style.flexDirection = 'column-reverse'; list.append(inner); }

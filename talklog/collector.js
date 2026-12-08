@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.4.8';
+  var VER = '1.4.9';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -1029,7 +1029,7 @@
       if (here) return { text: 'スマホの画面のやり取りを読んでいます。古いやり取りはスマホの画面を上へスクロールすると入ります(まだ ' + here + ' 件)。' };
       return { text: '開いている人とのやり取りは入りました。ほかの人とのやり取りがまだ ' + left + ' 件あります。スマホの画面で、その人とのやり取りを開いてください。' };
     }
-    return { text: 'メッセージの行を押すか、プラグインの一覧からスマホの画面を開いて相手を選ぶと、やり取りの中身も保存します(まだ ' + left + ' 件)。' };
+    return { text: 'メッセージの行を押すか、プラグインの一覧からスマホの画面を開いて相手を選ぶと、やり取りの中身も保存します(まだ ' + left + ' 件)。プラグインのボタンがこのパネルに隠れるときは、右上の「－」でパネルをたたんでください。' };
   }
 
   /* ------------------------------------------------------------ スクロール */
@@ -1676,7 +1676,12 @@
     '.ntc li{margin:3px 0}.ntc li::marker{color:#6d5dfc}.ntc .src{margin:0 0 10px;font-size:11px;color:#8a8399}',
     '.launch{position:fixed;right:14px;bottom:86px;z-index:2147483645;border:0;border-radius:999px;background:#6d5dfc;color:#fff;',
     'font:700 12.5px/1 "Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;padding:10px 14px;box-shadow:0 6px 18px rgba(40,20,70,.3);cursor:pointer;opacity:.92}',
-    '.launch:hover{opacity:1}'
+    '.launch:hover{opacity:1}',
+    // たたんだとき(1.4.9): 右の端の中ほどに小さな札を出し、zeta の入力欄・下から出るプラグインの一覧を空ける
+    '.x.fold{margin-left:auto;font-size:16px}.x.fold+.x{margin-left:0}',
+    '.mini{position:fixed;right:0;top:42%;z-index:2147483646;border:1px solid #cdc6fd;border-right:0;border-radius:999px 0 0 999px;background:#fff;color:#2c2c2c;',
+    'font:12px/1 "Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;padding:8px 10px 8px 12px;box-shadow:0 4px 14px rgba(40,20,70,.3);cursor:pointer;opacity:.94}',
+    '.mini b{font:700 13px/1 Georgia,serif;color:#6d5dfc;margin-right:6px}.mini:hover{background:#f3f1ff}'
   ].join('');
 
   function ensureHost() {
@@ -1732,6 +1737,7 @@
     ui.notice.style.display = mode ? '' : 'none';
     ui.body.style.display = mode ? 'none' : '';
     ui.ntcNo.style.display = mode === 'first' ? '' : 'none';
+    ui.fold.style.display = mode === 'first' ? 'none' : '';
     ui.ntcOk.textContent = mode === 'first' ? '確認して使う' : '戻る';
     ui.panel.setAttribute('aria-label', mode ? 'talklog 利用上の注意' : 'talklog トーク保存');
   }
@@ -1765,6 +1771,9 @@
     logo.appendChild(el('b', null, 'log'));
     hd.appendChild(logo);
     hd.appendChild(el('span', { class: 'ver' }, 'v' + VER));
+    ui.fold = el('button', { class: 'x fold', title: 'たたむ', 'aria-label': 'たたむ' }, '－');
+    ui.fold.addEventListener('click', function () { setFolded(true); });
+    hd.appendChild(ui.fold);
     var x = el('button', { class: 'x', title: '閉じる', 'aria-label': '閉じる' }, '×');
     x.addEventListener('click', close);
     hd.appendChild(x);
@@ -1883,6 +1892,32 @@
     ui.exp.disabled = state === 'exporting' || state === 'sweeping' || state === 'climbing' || !exportReady();
     ui.climb.disabled = state === 'exporting' || state === 'sweeping';
     ui.alt.style.display = state === 'savefail' ? '' : 'none';
+    if (folded) miniLabel(n);
+  }
+
+  /*
+   * たたむ(1.4.9): パネルは画面の下にあり、zeta の入力欄の左端のプラグインのボタンや、開いた一覧に重なる。
+   * たたむとパネルを隠して右の端に小さな札(件数)を出す。読み取りと自動で遡るのは続ける。札を押すと戻す。
+   */
+  var folded = false;
+  function setFolded(on) {
+    folded = !!on;
+    if (!ui || !ui.panel) return;
+    if (!ui.mini) {
+      ui.mini = el('button', { class: 'mini', type: 'button', title: 'パネルを開く' });
+      ui.mini.addEventListener('click', function () { setFolded(false); });
+      ui.root.appendChild(ui.mini);
+    }
+    ui.panel.style.display = folded ? 'none' : '';
+    ui.mini.style.display = folded ? '' : 'none';
+    if (folded) miniLabel(collect().length);
+    else updatePanel();
+  }
+  function miniLabel(n) {
+    ui.mini.textContent = '';
+    var b = el('b', null, 'talklog');
+    ui.mini.appendChild(b);
+    ui.mini.appendChild(document.createTextNode(n + '件' + (state === 'climbing' ? '・遡っています' : '')));
   }
 
   function startWatching() {
@@ -1919,6 +1954,7 @@
     try { await memSync(); } finally { opening = false; }
     buildPanel();
     renderOpts();
+    setFolded(false);
     ui.panel.style.display = '';
     // 初めて(か注意を書き換えた後)は、画面を動かす前に利用上の注意を出す
     if (!noticeOk()) { showNotice('first'); return; }
@@ -1936,7 +1972,9 @@
     runId++;
     stopWatching();
     // 集めた分は残す(もう一度開けば続きから)
+    folded = false;
     if (ui && ui.panel) ui.panel.style.display = 'none';
+    if (ui && ui.mini) ui.mini.style.display = 'none';
     showLauncherIfChat();
   }
 
@@ -1954,8 +1992,10 @@
       ui.root.appendChild(ui.launch);
     }
     // 開く途中(zeta のページから覚えた物を受け取っている間)も、開いているものとして隠す
-    var panelOpen = opening || (ui.panel && ui.panel.style.display !== 'none');
+    // たたんだ間も開いているものとする(札の方を出す。1.4.9)
+    var panelOpen = opening || folded || (ui.panel && ui.panel.style.display !== 'none');
     ui.launch.style.display = inChat && !panelOpen ? '' : 'none';
+    if (ui.mini) ui.mini.style.display = inChat && folded ? '' : 'none';
   }
   function hideLauncher() { if (ui && ui.launch) ui.launch.style.display = 'none'; }
 
