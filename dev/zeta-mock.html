@@ -415,7 +415,8 @@
       if (document.querySelector('[data-testid="action-panel-grid"]')) return;
       const phone = E('button', '', 'スマホを開く'); phone.type = 'button';
       phone.style.cssText = 'height:72px;border-radius:12px;border:0;background:#2b2b30;color:#eee;cursor:pointer';
-      const grid = E('div', 'grid gap-4 grid-cols-2', phone); grid.setAttribute('data-testid', 'action-panel-grid');
+      const diary = E('button', '', '日記'); diary.type = 'button'; diary.style.cssText = phone.style.cssText;
+      const grid = E('div', 'grid gap-4 grid-cols-2', phone, diary); grid.setAttribute('data-testid', 'action-panel-grid');
       grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:12px';
       const sheet = E('section', 'flex flex-col gap-6 pb-2', E('h2', 'heading1 text-gray-200', 'プラグイン'), grid); sheet.setAttribute('role', 'dialog');
       sheet.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:16px 16px 24px;background:#1e1e21;border-radius:18px 18px 0 0;z-index:40';
@@ -423,8 +424,70 @@
       const shut = () => { sheet.remove(); back.remove(); };
       back.onclick = shut;
       phone.onclick = () => { shut(); window.__msgOpened++; openPhone(); };
+      diary.onclick = () => { shut(); openDiary(); };
       document.body.append(back, sheet);
     };
+    // 日記(zeta の character-diary プラグインと同じ作り。talklog 1.5.0)。人を選ぶ → 一覧(題と書き出し。article ではない)→ 押すと読む画面。
+    // 読む画面は日記ごとの article を横に並べ、今の日記と隣の日記だけ中身を持つ(ほかは回る印)。開くと少し待ってから中身が出る
+    const DIARY = {
+      '黒羽 蓮': [
+        { seq: 1, title: '雨の日の図書室', paragraphs: ['今日は雨だった。\n図書室はいつもより静かで、ページをめくる音だけが響いていた。', '遥が本を閉じた。', 'うん。'] },
+        { seq: 2, title: '鐘の音', paragraphs: ['放課後、旧校舎の鐘が鳴った。', '誰が鳴らしたのかは、まだ分からない。', 'うん。'] },
+        { seq: 3, title: '先に行くね', paragraphs: ['「先に行くね」と言ったのは、たぶん嘘だった。', '本当は、待っていてほしかった。'] },
+        { seq: 4, title: '窓の外', paragraphs: ['窓の外で雨が降り出した。  傘は持っていない。'] }
+      ],
+      '白石 澪': [
+        { seq: 1, title: '扉の陰', paragraphs: ['扉の陰から顔を出したら、二人ともこっちを見た。', '待って、私も。'] }
+      ]
+    };
+    window.__truthDiary = () => Object.entries(DIARY).flatMap(([name, list]) => list.map((d) => ({ name, nth: d.seq + '番目の記録', seq: d.seq, title: d.title,
+      paragraphs: d.paragraphs.map((p) => p.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n')) })));
+    window.__diaryOpened = 0;
+    function openDiary() {
+      if (document.querySelector('[data-testid="character-diary-safe-area"]')) return;
+      const root = E('div', 'flex size-full flex-col'); root.setAttribute('data-testid', 'character-diary-safe-area');
+      root.style.cssText = 'position:fixed;inset:0;z-index:50;background:#101014;color:#eee;display:flex;flex-direction:column';
+      const bar = E('div', 'flex items-center'); bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #2a2a30';
+      const x = E('button', '', '×'); x.type = 'button'; x.onclick = () => root.remove(); x.style.cssText = 'margin-left:auto;background:none;border:0;color:#eee;font-size:20px;cursor:pointer';
+      const main = E('div', 'flex-1'); main.style.cssText = 'flex:1;min-height:0;overflow-y:auto';
+      bar.append(E('h3', 'heading1', '日記'), x);
+      root.append(bar, main);
+      const btn = (t, f) => { const b = E('button', '', t); b.type = 'button'; b.onclick = f; b.style.cssText = 'border:0;border-radius:10px;background:#2b2b30;color:#eee;padding:8px 12px;cursor:pointer;margin:4px'; return b; };
+      const pick = () => main.replaceChildren(E('div', 'px-4 pt-5 pb-8', ...Object.keys(DIARY).map((n) => btn(n, () => list(n)))));
+      const list = (name) => {
+        const ul = E('ul', 'flex flex-col gap-2', ...DIARY[name].map((d, i) => { const li = E('li', '', (() => { const b = btn('', () => read(name, i)); b.append(E('span', 'shrink-0 caption1 font-semibold text-primary-200', d.seq + '番目の記録 '), E('span', 'min-w-0 flex-1 truncate body2', d.title + ' — ' + d.paragraphs[0])); return b; })()); return li; }));
+        main.replaceChildren(E('div', 'px-4 pt-5 pb-8', E('p', 'mb-3 caption1 text-white/50', name), btn('‹ 人を選ぶ', pick), ul));
+      };
+      const read = (name, at) => {
+        window.__diaryOpened++;
+        const ds = DIARY[name], loaded = new Set();
+        const art = (d) => E('article', 'px-[22px] pt-6 pb-10',
+          E('p', 'caption1 font-semibold text-primary-200', E('span', 'text-white/70', name), E('span', 'px-[3px] text-white/25', '·'), E('span', '', d.seq + '番目の記録')),
+          E('h3', 'mt-2 mb-1 title2', d.title), E('div', 'my-[22px] h-px bg-white/5'),
+          E('div', 'flex flex-col gap-[18px]', ...d.paragraphs.map((p) => { const e = E('p', 'body1 leading-[1.75] whitespace-pre-line text-white/[86%]', p); e.style.whiteSpace = 'pre-line'; return e; })));
+        const track = E('div', 'track'); track.style.cssText = 'display:flex;transition:transform .2s';
+        const view = E('div', 'w-full flex-1', track); view.style.cssText = 'overflow:hidden';
+        const dots = E('div', 'flex h-10 shrink-0 flex-row items-center justify-center gap-1.5'); dots.setAttribute('data-testid', 'diary-pager-dots');
+        const draw = () => {
+          // 今と隣だけ中身(初めて出すときは少し待つ)。離れた日記は中身を捨てる(zeta は隣より遠い物を描かない)
+          track.replaceChildren(...ds.map((d, i) => {
+            const slide = E('div', 'slide'); slide.style.cssText = 'flex:0 0 100%';
+            if (Math.abs(i - at) <= 1 && loaded.has(i)) slide.append(art(d));
+            else slide.append(E('div', 'flex min-h-40 items-center justify-center', '…'));
+            return slide;
+          }));
+          track.style.transform = 'translateX(' + (-100 * at) + '%)';
+          dots.textContent = (at + 1) + ' / ' + ds.length;
+          [at - 1, at, at + 1].forEach((i) => { if (i >= 0 && i < ds.length && !loaded.has(i)) setTimeout(() => { loaded.add(i); draw(); }, 300); });
+        };
+        const nav = E('div', 'flex', btn('‹ 前', () => { if (at > 0) { at--; draw(); } }), btn('次 ›', () => { if (at < ds.length - 1) { at++; draw(); } }), btn('一覧へ', () => list(name)));
+        main.replaceChildren(view, dots, nav);
+        draw();
+      };
+      document.body.append(root);
+      pick();
+    }
+    window.__openDiary = openDiary;
   }
   const inner = document.createElement('div');
   if (REVERSE) { list.style.display = 'flex'; list.style.flexDirection = 'column-reverse'; list.append(inner); }

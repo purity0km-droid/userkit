@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.4.9';
+  var VER = '1.5.0';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -636,6 +636,7 @@
     if (vis.length && !linked && hadOrder && quiet !== true) tear(before);
     if (t && atBottom(t)) sawBottom = true;
     msgFill();
+    diaryScan();
     updatePanel();
     return lastLinked;
   }
@@ -1032,6 +1033,80 @@
     return { text: 'メッセージの行を押すか、プラグインの一覧からスマホの画面を開いて相手を選ぶと、やり取りの中身も保存します(まだ ' + left + ' 件)。プラグインのボタンがこのパネルに隠れるときは、右上の「－」でパネルをたたんでください。' };
   }
 
+  /* ------------------------------------------------------------ 日記(zeta の character-diary プラグイン。1.5.0)
+   * プラグインの一覧からだけ開ける(トークの行は無い)。読む画面は日記ごとの article を横にめくる作りで、中は
+   * 見出しの行 p(名前の span・「·」・何番目の記録の span)・題 h3・区切り線・段落 p(改行は whitespace-pre-line)。
+   * 中身が届くまでは article が無い(回る印だけ)。今の日記と隣の日記だけ中身を持つ。
+   * 一覧の画面(題と書き出しの 1 段落)は article ではないので読まない。talklog は押さない(新しく書かせるとピースがかかる)。
+   * どの発言の日記か(appliedMessageId)は画面に出ないので、トークのログには入れず、別のファイルで書き出す(exportDiaries。2026-12-08 ユーザーが案 B を選択)
+   */
+  var DIARY_ROOT = '[data-testid="character-diary-safe-area"]';
+  var diaries = new Map();   // 名前|何番目|題 → { name, nth, seq, title, paragraphs }。初めて読んだ順
+  function diaryOpen() { return !!document.querySelector(DIARY_ROOT); }
+  function oneLine(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+  function paraText(p) {
+    return p.textContent.replace(/ /g, ' ').split('\n').map(function (l) { return l.replace(/[ \t]+/g, ' ').trim(); })
+      .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  function diaryScan() {
+    var roots = document.querySelectorAll(DIARY_ROOT), changed = false;
+    for (var i = 0; i < roots.length; i++) {
+      var arts = roots[i].querySelectorAll('article');
+      for (var j = 0; j < arts.length; j++) if (readDiary(arts[j])) changed = true;
+    }
+    return changed;
+  }
+  function readDiary(a) {
+    var h = a.querySelector('h3');
+    if (!h) return false;
+    var head = null, paras = [], ps = a.querySelectorAll('p');
+    for (var i = 0; i < ps.length; i++) {
+      var pos = ps[i].compareDocumentPosition(h);
+      if (pos & 4) { if (!head) head = ps[i]; }              // 題より前 = 見出しの行
+      else if (pos & 2) { var t = paraText(ps[i]); if (t) paras.push(t); }   // 題より後 = 段落
+    }
+    if (!paras.length) return false;
+    var spans = head ? head.querySelectorAll('span') : [];
+    var name = spans.length ? oneLine(spans[0].textContent) : '';
+    var nth = spans.length > 1 ? oneLine(spans[spans.length - 1].textContent) : '';
+    var title = oneLine(h.textContent);
+    var m = nth.match(/\d+/);
+    var d = { name: name, nth: nth, seq: m ? +m[0] : null, title: title, paragraphs: paras };
+    var key = name + '|' + nth + '|' + title, was = diaries.get(key);
+    if (was && JSON.stringify(was) === JSON.stringify(d)) return false;
+    diaries.set(key, d);
+    return true;
+  }
+  /** 書き出す順: 人は初めて読んだ順、同じ人の中は何番目かの順(番号の無い物は読んだ順で後ろ) */
+  function diaryList() {
+    var names = [], by = {};
+    diaries.forEach(function (d) {
+      if (!by[d.name]) { by[d.name] = []; names.push(d.name); }
+      by[d.name].push(d);
+    });
+    var out = [];
+    names.forEach(function (n) {
+      by[n].map(function (d, i) { return { d: d, i: i }; }).sort(function (x, y) {
+        var a = x.d.seq, b = y.d.seq;
+        if (a !== null && b !== null && a !== b) return a - b;
+        if ((a === null) !== (b === null)) return a === null ? 1 : -1;
+        return x.i - y.i;
+      }).forEach(function (o) { out.push(o.d); });
+    });
+    return out;
+  }
+  function diaryCounts() {
+    var c = {}, names = [];
+    diaries.forEach(function (d) { var n = d.name || '名前なし'; if (!c[n]) { c[n] = 0; names.push(n); } c[n]++; });
+    return names.map(function (n) { return n + ' ' + c[n]; }).join('・');
+  }
+  function diaryGuide() {
+    var n = diaries.size;
+    if (diaryOpen()) return { text: n ? '日記を読んでいます(' + n + '冊)。めくると、ほかの日記も入ります。' : '日記を開くと、その日記を保存します。' };
+    if (!n) return null;
+    return { text: '日記を' + n + '冊読みました(' + diaryCounts() + ')。「日記を書き出す」を押すと、トークとは別のファイルに保存します。' };
+  }
+
   /* ------------------------------------------------------------ スクロール */
   function scroller() {
     var one = document.querySelector(SEL.block) || document.querySelector(SEL.name);
@@ -1386,10 +1461,71 @@
       '</div><script type="application/json" id="talklog-data">' + data + '</' + 'script></body></html>';
   }
 
-  function fileName() {
+  /** kind = 名前に足す種類(「日記」など)。親のページは talklog_ で始まる名前だけ受け取る(hostListen) */
+  function fileName(kind) {
     var d = new Date(), p = function (n) { return String(n).padStart(2, '0'); };
     var t = pageTitle().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, '_').slice(0, 30) || 'talk';
-    return 'talklog_' + t + '_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.html';
+    return 'talklog_' + t + (kind ? '_' + kind : '') + '_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.html';
+  }
+
+  /**
+   * 日記のファイル(1.5.0)。トークのログとは別のファイルで、人ごとに何番目かの順に並べる。
+   * JSON は id="talklog-plugins"(トークのログの talklog-data とは別。ログを読む道具に入れても、ログとは取り違えない)。
+   * あとでスマホをのぞくの中身も、同じファイルの別の欄に足す
+   */
+  function buildDiaryHtml(list) {
+    var title = pageTitle(), now = new Date();
+    var names = [], by = {};
+    list.forEach(function (d) { if (!by[d.name]) { by[d.name] = []; names.push(d.name); } by[d.name].push(d); });
+    var body = names.map(function (n) {
+      return '<section><h2>' + esc(n ? n + 'の日記' : '日記') + '</h2>' + by[n].map(function (d) {
+        return '<article>' + (d.nth ? '<div class="nth">' + esc(d.nth) + '</div>' : '') + '<h3>' + esc(d.title) + '</h3>' +
+          d.paragraphs.map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</article>';
+      }).join('\n') + '</section>';
+    }).join('\n');
+    var data = JSON.stringify({ app: 'talklog', kind: 'plugins', version: 1, tool: VER, title: title, savedAt: now.toISOString(), diaries: list })
+      .replace(/</g, '\\u003c');
+    var css = [
+      ':root{--bg:#f5f7fb;--card:#fff;--line:#e6e3fa;--text:#2c2c2c;--muted:#6b6478;--accent:#6d5dfc}',
+      '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.75 "Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,sans-serif}',
+      '.wrap{max-width:760px;margin:0 auto;padding:28px 18px 60px}',
+      'header{border-bottom:3px solid var(--accent);padding-bottom:12px;margin-bottom:22px}',
+      'h1{font-size:20px;margin:0 0 4px}.meta{font-size:12px;color:var(--muted)}',
+      'h2{font-size:16px;margin:30px 0 12px;color:var(--accent)}',
+      'article{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 22px 20px;margin:0 0 16px}',
+      '.nth{font-size:12px;font-weight:700;color:var(--muted)}h3{font-size:17px;margin:4px 0 14px;padding-bottom:12px;border-bottom:1px solid var(--line)}',
+      'article p{margin:0 0 12px;white-space:pre-line;overflow-wrap:anywhere}article p:last-child{margin-bottom:0}',
+      'footer{margin-top:40px;font-size:11.5px;color:var(--muted);text-align:center}',
+      '@media print{body{background:#fff}article{break-inside:avoid}}'
+    ].join('\n');
+    return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>' + esc(title) + ' 日記 — talklog</title><style>' + css + '</style></head><body><div class="wrap">' +
+      '<header><h1>' + esc(title) + '</h1><div class="meta">日記 ' + list.length + '冊 ／ 書き出し: ' + esc(now.toLocaleString('ja-JP')) + '</div></header>' +
+      body +
+      '<footer>talklog で保存した日記です(zeta非公式ツール)。どの場面の日記かは保存されません。</footer>' +
+      '</div><script type="application/json" id="talklog-plugins">' + data + '</' + 'script></body></html>';
+  }
+  /** 日記を書き出す。トークのログの状態(前回の続き・遡った所)には触れない */
+  var extraBusy = false, extraPrev = null;
+  async function exportDiaries() {
+    if (extraBusy || !diaries.size) return;
+    extraBusy = true;
+    diaryScan();
+    var list = diaryList();
+    var file = { kind: 'extra', name: fileName('日記'), html: buildDiaryHtml(list), n: list.length };
+    var ok = true;
+    if (!inFrame()) downloadHtml(file.name, file.html);
+    else ok = await saveViaHost(file);
+    extraBusy = false;
+    if (ok) { extraSaved(file); return; }
+    pending = file;
+    extraPrev = state;
+    setState('savefail', list.length);
+  }
+  function extraSaved(file) {
+    if (state === 'savefail') setState(!extraPrev || extraPrev === 'done' || extraPrev === 'savefail' ? 'ready' : extraPrev);
+    extraPrev = null;
+    say('日記を' + file.n + '冊書き出しました。トークのログとは別のファイルです。');
   }
 
   async function exportNow() {
@@ -1413,6 +1549,7 @@
   }
   /** 保存できたら、次の「前回の続き」のために終わりを覚える(保存できたか分からない「共有」の取り消しでは覚えない) */
   function saved(file) {
+    if (file.kind === 'extra') { extraSaved(file); return; }   // 日記のファイル(共有で保存したとき)
     // 途中までの書き出しでは覚え直さない(覚えると、次の「前回の続きから」がこのファイルの前の間を飛ばす)
     // 最初から書き出し終えたら、次は前回の続きに戻す(途中までなら、もう一度遡ると最初まで続ける)
     if (!file.partial) { rememberEnd(file.keys); fromStart = false; }
@@ -1807,8 +1944,15 @@
     ui.body.appendChild(ui.dream);
     ui.msg = el('div', { class: 'guide dream' });
     ui.body.appendChild(ui.msg);
+    ui.dia = el('div', { class: 'guide dream' });   // 日記(1.5.0)
+    ui.body.appendChild(ui.dia);
     ui.body.appendChild(row);
     ui.body.appendChild(ui.alt);
+    ui.diaRow = el('div', { class: 'row alt' });
+    ui.diaBtn = el('button', { class: 'b' }, '日記を書き出す');
+    ui.diaBtn.addEventListener('click', exportDiaries);
+    ui.diaRow.appendChild(ui.diaBtn);
+    ui.body.appendChild(ui.diaRow);
     ui.body.appendChild(ui.opt);
     var note = el('div', { class: 'note' }, '読み取った内容はこの端末の中だけで扱い、どこにも送信しません。');
     var lk = el('button', { class: 'lk', type: 'button' }, '利用上の注意');
@@ -1845,7 +1989,7 @@
       if (mleft) msgOverride.text += ' 中身を入れていないメッセージが' + mleft + '件あります。';
     }
     if (s === 'savefail') {
-      msgOverride = { warn: true, text: n + '件をまとめましたが、ファイルを保存できませんでした。zeta のページ(zeta-ai.io)でも talklog が動くよう、拡張機能の許可を確かめてください。下のボタンでも保存できます。' };
+      msgOverride = { warn: true, text: (pending && pending.kind === 'extra' ? '日記を' + n + '冊' : n + '件を') + 'まとめましたが、ファイルを保存できませんでした。zeta のページ(zeta-ai.io)でも talklog が動くよう、拡張機能の許可を確かめてください。下のボタンでも保存できます。' };
     }
     updatePanel();
   }
@@ -1892,6 +2036,12 @@
     ui.exp.disabled = state === 'exporting' || state === 'sweeping' || state === 'climbing' || !exportReady();
     ui.climb.disabled = state === 'exporting' || state === 'sweeping';
     ui.alt.style.display = state === 'savefail' ? '' : 'none';
+    // 日記(1.5.0): 書き出しはトークのログと別。遡っている間と書き出している間は押せない
+    var dd = state === 'exporting' || state === 'savefail' ? null : diaryGuide();
+    ui.dia.textContent = dd ? dd.text : '';
+    ui.dia.style.display = dd ? '' : 'none';
+    ui.diaRow.style.display = diaries.size && state !== 'savefail' ? '' : 'none';
+    ui.diaBtn.disabled = extraBusy || state === 'exporting' || state === 'sweeping' || state === 'climbing';
     if (folded) miniLabel(n);
   }
 
@@ -1917,7 +2067,7 @@
     ui.mini.textContent = '';
     var b = el('b', null, 'talklog');
     ui.mini.appendChild(b);
-    ui.mini.appendChild(document.createTextNode(n + '件' + (state === 'climbing' ? '・遡っています' : '')));
+    ui.mini.appendChild(document.createTextNode(n + '件' + (diaries.size ? '・日記 ' + diaries.size + '冊' : '') + (state === 'climbing' ? '・遡っています' : '')));
   }
 
   function startWatching() {
@@ -2008,7 +2158,8 @@
       return { blocks: order.length, gaps: gapEvents, chains: Object.keys(chains).length, keys: order.slice(),
         torn: torn.map(function (h) { return { prev: h.prev.keys.slice(), after: h.after.slice(), fb: h.prev.fb, afterFb: h.afterFb }; }),
         dreams: { read: Array.from(dreams.keys()), tried: Array.from(dreamTried), cards: Array.from(dreamCards.keys()) },
-        msgs: { lines: msgLineKeys(), read: Array.from(msgReads.keys()) } };
+        msgs: { lines: msgLineKeys(), read: Array.from(msgReads.keys()) },
+        diaries: diaryList() };
     }
   };
 
