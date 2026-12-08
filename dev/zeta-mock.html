@@ -416,7 +416,8 @@
       const phone = E('button', '', 'スマホを開く'); phone.type = 'button';
       phone.style.cssText = 'height:72px;border-radius:12px;border:0;background:#2b2b30;color:#eee;cursor:pointer';
       const diary = E('button', '', '日記'); diary.type = 'button'; diary.style.cssText = phone.style.cssText;
-      const grid = E('div', 'grid gap-4 grid-cols-2', phone, diary); grid.setAttribute('data-testid', 'action-panel-grid');
+      const peek = E('button', '', 'スマホをのぞく'); peek.type = 'button'; peek.style.cssText = phone.style.cssText;
+      const grid = E('div', 'grid gap-4 grid-cols-2', phone, diary, peek); grid.setAttribute('data-testid', 'action-panel-grid');
       grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:12px';
       const sheet = E('section', 'flex flex-col gap-6 pb-2', E('h2', 'heading1 text-gray-200', 'プラグイン'), grid); sheet.setAttribute('role', 'dialog');
       sheet.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:16px 16px 24px;background:#1e1e21;border-radius:18px 18px 0 0;z-index:40';
@@ -425,6 +426,7 @@
       back.onclick = shut;
       phone.onclick = () => { shut(); window.__msgOpened++; openPhone(); };
       diary.onclick = () => { shut(); openDiary(); };
+      peek.onclick = () => { shut(); openPeek(); };
       document.body.append(back, sheet);
     };
     // 日記(zeta の character-diary プラグインと同じ作り。talklog 1.5.0)。人を選ぶ → 一覧(題と書き出し。article ではない)→ 押すと読む画面。
@@ -488,6 +490,176 @@
       pick();
     }
     window.__openDiary = openDiary;
+
+    // スマホをのぞく(zeta の phone-peek プラグインと同じ作り。talklog 1.6.0)。持ち主を選ぶ画面(ロック画面と人の丸)→ ホーム画面 → アプリ。
+    // アプリの画面に目印は無い(zeta と同じ)。中身は架空。黒羽 蓮は「前の記録」(前に覗いた時点のスマホ)もある
+    const SV = (cls) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', cls || 'size-4'); s.setAttribute('viewBox', '0 0 24 24'); return s; };
+    const at = (d, t) => '2025-' + d + 'T' + t + ':00+09:00';
+    const PEEK = {
+      '黒羽 蓮': {
+        now: { date: '9月20日 土曜日', time: '8:15', card: '•••• 4821',
+          calls: [{ name: '白石 澪', dir: '着信', dur: '2:05', when: '7:40' }, { name: '本屋(取り置き)', dir: '発信', dur: '0:48', when: '9月19日' }, { name: '白石 澪', dir: '不在着信', dur: '', when: '9月19日' }],
+          threads: [
+            { name: '白石 澪', unread: true, msgs: [
+              { from: 'contact', text: '明日の図書当番、代わってもらえる?', d: '09-19', t: '21:02' }, { from: 'owner', text: 'いいよ', d: '09-19', t: '21:05' }, { from: 'owner', text: '何時から?', d: '09-19', t: '21:05' },
+              { from: 'contact', text: '十時から。\nお昼は奢るね', d: '09-20', t: '7:30', unread: true }, { from: 'contact', text: '傘、忘れないで', d: '09-20', t: '7:31' }] },
+            { name: '本屋(取り置き)', unread: false, msgs: [{ from: 'contact', text: 'ご注文の本が入荷しました。', d: '09-18', t: '16:00' }, { from: 'owner', text: '土曜に取りに行きます', d: '09-18', t: '18:20' }] }],
+          notes: [{ title: '図書当番', body: '・十時に鍵を受け取る\n・返却棚の整理\n\n雨なら窓を閉める', stamp: '9月20日 7:35', when: '7:35' }, { title: '読みたい本', body: '・旧校舎の鐘の話\n・星の地図', stamp: '9月18日 22:10', when: '9月18日' }],
+          wallet: [{ merchant: '駅前書店', category: '本', date: '9月19日', memo: '取り置きの本', amount: '-¥1,540' }, { merchant: '購買', category: '食費', date: '9月19日', memo: '', amount: '-¥320' }, { merchant: 'お小遣い', category: '入金', date: '9月15日', memo: '', amount: '¥5,000' }],
+          browser: [{ type: 'search', text: '旧校舎 鐘 由来', sub: '検索', when: '7:50' }, { type: 'visit', text: '雨の日の過ごし方 10 選', sub: 'example.jp', when: '9月19日' }],
+          weather: { label: '現在地', place: '港町', lines: ['18°', '小雨', '9月20日 土曜日', '8:00 時点'] },
+          events: [{ title: '図書当番', date: '9月20日', time: '10:00 – 15:00', place: '図書室' }, { title: '鐘の調査', date: '9月23日', time: '16:00', place: '' }],
+          videos: [{ day: '今日', aside: '9月20日', title: '雨音と鉛筆の音 1時間', channel: 'Quiet Room', watched: '6:40 視聴', cover: '雨の音' }, { day: '昨日', aside: '9月19日', title: '古い鐘の鳴らし方', channel: 'Bell Lab', watched: '22:15 視聴', cover: '鐘' }] },
+        old: { date: '9月12日 金曜日', time: '21:30', card: '•••• 4821',
+          calls: [{ name: '白石 澪', dir: '発信', dur: '1:10', when: '20:05' }],
+          threads: [], notes: [], wallet: [], browser: [], weather: null, events: [], videos: [] }
+      },
+      '白石 澪': {
+        now: { date: '9月20日 土曜日', time: '8:20', card: '•••• 0917',
+          calls: [{ name: '黒羽 蓮', dir: '発信', dur: '2:05', when: '7:40' }], threads: [], notes: [], wallet: [], browser: [], weather: null, events: [], videos: [] }
+      }
+    };
+    // 吹き出しの時刻は、同じ人・同じ分・同じ日のまとまりの最後にだけ出る(zeta と同じ)
+    const shownTime = (ms, i) => { const m = ms[i], n = ms[i + 1]; return !n || n.from !== m.from || n.t !== m.t || n.d !== m.d; };
+    const dayText = (d) => +d.split('-')[0] + '月' + +d.split('-')[1] + '日';
+    window.__truthPhone = (owner, which) => {
+      const s = PEEK[owner][which || 'now'];
+      return { owner, date: s.date, time: s.time,
+        calls: s.calls, notes: s.notes.map((n) => ({ title: n.title, when: n.when, preview: n.body.split('\n')[0], stamp: n.stamp, body: n.body })),
+        threads: s.threads.map((t) => ({ name: t.name, msgs: t.msgs.map((m, i) => ({ from: m.from, text: m.text, day: dayText(m.d), time: shownTime(t.msgs, i) ? m.t : '', at: shownTime(t.msgs, i) ? at(m.d, m.t.padStart(5, '0')) : '' })),
+          unreadAt: t.msgs.findIndex((m) => m.unread) })),
+        wallet: s.wallet, browser: s.browser.map((b) => ({ text: b.text, sub: b.sub, when: b.when })), weather: s.weather, events: s.events, videos: s.videos };
+    };
+    window.__peekOpened = 0;
+    function openPeek() {
+      if (document.querySelector('[data-testid="phone-peek-panel"]')) return;
+      const root = E('div', 'relative flex size-full min-h-0 flex-col bg-black'); root.setAttribute('data-testid', 'phone-peek-panel');
+      root.style.cssText = 'position:fixed;inset:0;z-index:50;background:#000;color:#eee;display:flex;flex-direction:column;font-size:14px';
+      const stage = E('div', 'relative flex min-h-0 flex-1 flex-col'); stage.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden';
+      root.append(stage);
+      document.body.append(root);
+      const btn = (t, f, cls) => { const b = E('button', cls || '', t); b.type = 'button'; b.onclick = f; b.style.cssText = 'border:0;border-radius:10px;background:#2b2b30;color:#eee;padding:6px 10px;margin:3px;cursor:pointer'; return b; };
+      const names = Object.keys(PEEK);
+      let idx = 0, cur = null;
+      const select = () => {
+        const name = names[idx];
+        const lock = E('div', 'relative size-full overflow-hidden', E('span', 'text-2xs', '9月20日 土曜日'), E('span', 'text-4xl', '8:00'), E('span', 'text-xs', '上へスワイプして開く'));
+        lock.setAttribute('data-testid', 'phone-peek-lock-screen'); lock.setAttribute('role', 'button'); lock.setAttribute('aria-label', '上へスワイプして開く');
+        lock.style.cssText = 'width:214px;height:300px;margin:20px auto;border-radius:30px;background:#1d2b53;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer';
+        lock.onclick = () => { window.__peekOpened++; phone(name, 'now'); };
+        const ppl = E('div', 'flex h-[138px] items-start gap-5', ...names.map((n, i) => { const b = btn('', () => { idx = i; select(); }, 'w-22 shrink-0 text-center'); b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', String(i === idx)); b.append(E('span', 'block', E('span', 'mt-2.5 line-clamp-2 text-sm', n))); return b; }));
+        const top = E('div', 'pointer-events-none absolute inset-x-4 z-20 mt-2 flex items-center justify-between', btn('×', () => root.remove()));
+        if (PEEK[name].old) top.append(btn('前の記録', () => phone(name, 'old')));
+        const sel = E('div', 'flex min-h-0 flex-1 flex-col overflow-hidden', top, E('div', 'flex min-h-0 flex-1 flex-col px-6 py-10', lock), E('div', 'shrink-0 pb-[30px]', ppl));
+        sel.setAttribute('data-testid', 'phone-peek-select');
+        stage.replaceChildren(sel);
+      };
+      const APPS = [['calls', '電話'], ['threads', 'メッセージ'], ['videos', 'Zプレイ'], ['notes', 'メモ'], ['wallet', 'ウォレット'], ['browser', 'ブラウザ'], ['weather', '天気'], ['events', 'カレンダー'], ['settings', '設定']];
+      const phone = (name, which) => { cur = { name, s: PEEK[name][which] }; home(); };
+      const home = () => {
+        const s = cur.s;
+        const icon = ([k, label]) => { const b = btn('', () => app(k), 'flex w-full flex-col items-center gap-1.5'); b.setAttribute('aria-label', label); b.append(E('span', 'relative block size-[52px] shrink-0', '■'), E('span', 'w-full truncate text-center text-xs font-medium', label)); return E('li', 'flex justify-center', b); };
+        const dock = E('ul', 'mx-3 mb-3 flex shrink-0 justify-around', ...APPS.filter(([k]) => ['calls', 'threads', 'browser'].includes(k)).map(icon)); dock.setAttribute('data-testid', 'phone-peek-dock');
+        const h = E('div', 'flex min-h-0 flex-1 flex-col text-white',
+          E('div', 'flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4', E('div', 'shrink-0 pt-12 pb-8 text-center', E('p', 'text-2xl font-semibold tracking-tight', s.time), E('p', 'mt-0.5 text-sm text-white/80', s.date)),
+            E('ul', 'grid grid-cols-4 gap-x-3 gap-y-7 px-1', ...APPS.filter(([k]) => !['calls', 'threads', 'browser'].includes(k)).map(icon))), dock);
+        h.setAttribute('data-testid', 'phone-peek-home-screen');
+        const top = E('div', 'pointer-events-none absolute inset-x-4 z-20 mt-2 flex items-center justify-between', btn('×', select));
+        stage.replaceChildren(E('div', 'relative flex min-h-0 flex-1 flex-col', h, top));
+      };
+      // アプリの外枠(zeta の ra): 上の帯(戻る・やり取りの相手の名前・メモの「‹ メモ」)と、大きい見出し(アプリの名前と小見出し)
+      const frame = (layout, title, sub, back, ...body) => {
+        const bar = E('div', 'relative flex h-13 shrink-0 items-center px-14', btn('‹', back, 'absolute left-3 flex size-9 items-center justify-center'));
+        if (layout === 'back') bar.append(E('span', 'pointer-events-none absolute left-11 truncate text-md font-medium text-primary-300', title));
+        if (layout === 'inline') bar.append(E('h3', 'flex-1 truncate text-center text-md font-semibold text-white', title));
+        const sc = E('div', 'relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto');
+        sc.style.cssText = 'flex:1;min-height:0;overflow-y:auto';
+        if (layout === 'large') sc.append(E('div', 'shrink-0 px-5 pt-2 pb-3', E('h3', 'truncate text-2xl font-bold text-white', title), sub ? E('p', 'mt-0.5 text-sm text-gray-500', sub) : null));
+        sc.append(...body);
+        stage.replaceChildren(E('div', 'relative flex min-h-0 flex-1 flex-col bg-black', bar, sc));
+      };
+      const sep = () => { const x = E('span', 'mx-1.5 h-3 w-px shrink-0 bg-white/[16%]'); x.setAttribute('aria-hidden', 'true'); return x; };
+      const box = 'mx-4 my-2 shrink-0 overflow-hidden rounded-2xl bg-gray-sub1';
+      const app = (k) => {
+        const s = cur.s, label = APPS.find((a) => a[0] === k)[1], back = home;
+        if (k === 'calls') return frame('large', label, '最近の通話', back, E('ul', box, ...s.calls.map((c) => E('li', 'flex items-center gap-3 px-4 py-3', SV('size-5'),
+          E('span', 'flex min-w-0 flex-1 flex-col', E('span', 'truncate text-md font-medium' + (c.dir === '不在着信' ? ' text-error-light' : ' text-white'), c.name), E('span', 'flex items-center text-xs text-gray-500', E('span', '', c.dir), ...(c.dur ? [sep(), E('span', '', c.dur)] : []))),
+          E('span', 'shrink-0 text-sm text-gray-500', c.when)))));
+        if (k === 'threads') {
+          const un = s.threads.filter((t) => t.unread).length;
+          return frame('large', label, un ? '未読 ' + un : undefined, back, E('ul', box, ...s.threads.map((t) => {
+            const last = t.msgs[t.msgs.length - 1];
+            const b = btn('', () => thread(t), 'flex w-full items-center gap-3 px-4 py-3 text-left');
+            const av = E('span', 'relative', E('span', 'flex size-11 shrink-0 items-center justify-center rounded-full', t.name.slice(0, 1)));
+            if (t.unread) { const d = E('span', 'absolute -top-0.5 -left-0.5 size-3 rounded-full'); d.setAttribute('role', 'img'); d.setAttribute('aria-label', '未読'); av.append(d); }
+            b.append(av, E('span', 'flex min-w-0 flex-1 flex-col', E('span', 'flex items-baseline justify-between gap-2', E('span', 'truncate text-md font-semibold text-white', t.name), E('span', 'shrink-0 text-xs text-gray-500', last.d === '09-20' ? last.t : dayText(last.d))), E('span', 'truncate text-sm text-gray-500', last.text)), SV('size-4 shrink-0'));
+            return E('li', '', b);
+          })));
+        }
+        if (k === 'notes') return frame('large', label, s.notes.length + '件', back, E('ul', box, ...s.notes.map((n) => {
+          const b = btn('', () => note(n), 'flex w-full items-center gap-3 px-4 py-3 text-left');
+          b.append(E('span', 'flex size-9 shrink-0 items-center justify-center rounded-lg', SV()), E('span', 'flex min-w-0 flex-1 flex-col', E('span', 'flex items-center gap-3', E('span', 'min-w-0 flex-1 truncate text-md font-semibold text-white', n.title), E('span', 'shrink-0 text-xs text-gray-700', n.when)), E('span', 'truncate text-sm text-gray-500', n.body.split('\n')[0])), SV('size-4 shrink-0'));
+          return E('li', '', b);
+        })));
+        if (k === 'wallet') return frame('large', label, '2025年9月', back, E('div', 'flex flex-col gap-4 px-4 py-2',
+          E('div', 'flex h-36 flex-col justify-between rounded-2xl', SV('size-7'), E('div', 'flex items-end justify-between', E('span', 'text-md font-semibold text-white', cur.name), E('span', 'text-xs tracking-widest text-white/50', s.card))),
+          E('ul', box, ...s.wallet.map((w) => E('li', 'flex items-start gap-3 px-4 py-3',
+            E('span', 'flex min-w-0 flex-1 flex-col', E('span', 'line-clamp-2 text-md font-medium text-white', w.merchant), E('span', 'flex items-center text-xs text-gray-500', E('span', 'truncate', w.category), sep(), E('span', 'shrink-0', w.date)),
+              w.memo ? E('span', 'mt-1 flex items-start gap-1.5 text-xs text-gray-300', SV('mt-px size-3.5 shrink-0'), E('span', 'min-w-0', w.memo)) : null),
+            E('span', 'mt-px shrink-0 text-md font-semibold tabular-nums', w.amount))))));
+        if (k === 'browser') { const bar = E('div', 'mx-4 my-2 flex h-10 items-center gap-2 rounded-xl px-3', SV(), E('span', 'flex-1 text-sm', '検索')); bar.setAttribute('aria-hidden', 'true');
+          return frame('large', label, '最近の履歴', back, E('div', 'flex flex-col', bar, E('ul', box, ...s.browser.map((b) => E('li', 'flex items-start gap-3 px-4 py-3',
+            E('span', 'flex size-9 shrink-0 items-center justify-center rounded-lg', SV()), E('span', 'flex min-w-0 flex-1 flex-col', E('span', 'line-clamp-3 text-md text-white', b.text), E('span', 'truncate text-xs text-gray-500', b.sub)), E('span', 'mt-0.5 shrink-0 text-xs text-gray-500', b.when)))))); }
+        if (k === 'weather') { const w = s.weather;
+          return frame('bare', label, undefined, back, w ? E('div', 'flex flex-1 flex-col items-center px-[18px] pt-8 pb-16 text-center text-white', E('p', 'flex items-center justify-center gap-1 text-xs', SV('size-3'), w.label), E('h4', 'mt-1.5 max-w-full text-xl', w.place), ...w.lines.map((l) => E('p', 'mt-2 text-xl', l))) : E('p', 'px-6 py-16 text-center text-sm text-gray-500', '天気の情報がありません')); }
+        if (k === 'events') {
+          let pick = null;
+          const draw = () => {
+            const days = [...new Set(s.events.map((e) => e.date))];
+            const grid = E('div', 'rounded-2xl p-4 bg-gray-sub1', E('span', 'text-xl font-semibold text-white', '9月'), E('div', 'grid grid-cols-7 gap-y-1 text-center', ...days.map((d) => { const b = btn(d.replace('9月', '').replace('日', ''), () => { pick = pick === d ? null : d; draw(); }, 'flex flex-col items-center py-0.5'); b.setAttribute('aria-pressed', String(pick === d)); return b; })));
+            frame('large', label, undefined, back, E('div', 'flex flex-col gap-4 px-4 py-2', grid, E('ul', 'shrink-0 overflow-hidden rounded-2xl bg-gray-sub1', ...s.events.filter((e) => !pick || e.date === pick).map((e) => E('li', 'flex items-start gap-3 px-4 py-3',
+              E('span', 'mt-0.5 h-10 w-1 shrink-0 rounded-full'), E('span', 'flex min-w-0 flex-1 flex-col', E('span', 'text-md font-medium text-white', e.title), E('span', 'flex items-center text-xs text-gray-500', E('span', '', e.date), sep(), E('span', '', e.time)), e.place ? E('span', 'truncate text-xs text-gray-700', e.place) : null))))));
+          };
+          return draw();
+        }
+        if (k === 'videos') {
+          const groups = [];
+          s.videos.forEach((v) => { const g = groups[groups.length - 1]; if (g && g.day === v.day) g.vs.push(v); else groups.push({ day: v.day, aside: v.aside, vs: [v] }); });
+          return frame('large', label, '最近見た動画', back, E('div', 'flex flex-col gap-6 px-4 py-2', ...groups.map((g) => E('section', 'flex flex-col gap-3',
+            E('header', 'flex items-baseline justify-between gap-2', E('h3', 'truncate text-md font-bold text-white', g.day), E('span', 'shrink-0 text-xs text-gray-500', g.aside)),
+            E('ul', 'flex flex-col gap-4', ...g.vs.map((v) => { const cv = E('span', 'relative', v.cover); cv.setAttribute('data-testid', 'phone-peek-video-cover');
+              return E('li', 'flex items-start gap-3', E('span', 'relative block aspect-[16/10] w-[7.5rem] shrink-0 overflow-hidden rounded-lg', cv, E('span', 'absolute inset-x-0 bottom-0 h-[3px]')),
+                E('span', 'flex min-w-0 flex-1 flex-col gap-0.5', E('span', 'line-clamp-2 text-sm font-medium text-white', v.title), E('span', 'truncate text-xs text-gray-500', v.channel), E('span', 'truncate text-xs text-primary-300', v.watched))); }))))));
+        }
+        if (k === 'settings') { const sw = E('span', 'relative inline-block h-8 w-[51px] shrink-0 rounded-full'); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', 'false');
+          return frame('large', label, undefined, back, E('div', 'flex flex-col gap-4 px-4 py-2', E('div', 'flex items-center gap-3 rounded-2xl p-4', E('span', 'flex size-14 items-center justify-center rounded-full', cur.name.slice(0, 1)), E('span', 'flex min-w-0 flex-col', E('span', 'truncate text-lg font-semibold text-white', cur.name), E('span', 'text-xs text-gray-500', '持ち主'))),
+            E('ul', box, E('li', 'flex items-center gap-3 px-4 py-3', E('span', 'flex size-8 items-center justify-center rounded-lg', SV()), E('span', 'flex-1', '機内モード'), sw)))); }
+      };
+      const thread = (t) => {
+        const rows = [];
+        t.msgs.forEach((m, i) => {
+          if (i === 0 || t.msgs[i - 1].d !== m.d) rows.push(E('p', 'py-2 text-center text-xs text-gray-500', dayText(m.d)));
+          if (m.unread) rows.push(E('p', 'flex items-center gap-2 py-1 text-xs text-gray-700', E('span', 'h-px flex-1 border-t'), 'まだ読んでいないメッセージ', E('span', 'h-px flex-1 border-t')));
+          const show = shownTime(t.msgs, i);
+          let tm = null;
+          if (show) { tm = E('time', 'shrink-0 pb-0.5 text-2xs text-gray-700', m.t); tm.setAttribute('datetime', at(m.d, m.t.padStart(5, '0'))); }
+          const bub = E('p', 'max-w-[78%] rounded-2xl px-3.5 py-2 text-md leading-snug wrap-break-word whitespace-pre-wrap', m.text); bub.style.whiteSpace = 'pre-wrap';
+          rows.push(E('div', 'flex items-end gap-1.5 ' + (m.from === 'owner' ? 'flex-row-reverse' : 'flex-row') + (show ? ' mb-1.5' : ''), bub, tm));
+        });
+        const input = E('div', 'sticky bottom-0 flex items-center gap-2 px-3 pt-1.5 pb-2.5 bg-black', E('span', 'flex size-8 shrink-0 items-center justify-center rounded-full', '+'), E('span', 'flex h-9 flex-1 items-center justify-between rounded-full pr-1.5 pl-3.5', E('span', 'text-md', 'メッセージ')));
+        input.setAttribute('aria-hidden', 'true');
+        frame('inline', t.name, undefined, () => app('threads'), E('div', 'flex flex-1 flex-col', E('div', 'flex flex-1 flex-col gap-1 px-4 py-3', ...rows), input));
+      };
+      const note = (n) => frame('back', 'メモ', undefined, () => app('notes'), E('article', 'px-5 pt-1 pb-3', E('p', 'text-center text-sm text-gray-500', n.stamp), E('h4', 'mt-5 text-2xl font-bold text-white', n.title), (() => { const b = E('p', 'mt-4 text-md leading-relaxed whitespace-pre-wrap text-white', n.body); b.style.whiteSpace = 'pre-wrap'; return b; })()));
+      select();
+      window.__peekApp = (k) => app(k);
+      window.__peekThread = (name) => thread(cur.s.threads.find((t) => t.name === name));
+      window.__peekNote = (title) => note(cur.s.notes.find((n) => n.title === title));
+      window.__peekHome = () => home();
+      window.__peekSelect = (i) => { idx = i; select(); };
+      window.__peekPhone = (name, which) => phone(name, which || 'now');
+    }
+    window.__openPeek = openPeek;
   }
   const inner = document.createElement('div');
   if (REVERSE) { list.style.display = 'flex'; list.style.flexDirection = 'column-reverse'; list.append(inner); }

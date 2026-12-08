@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.5.0';
+  var VER = '1.6.0';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -637,6 +637,7 @@
     if (t && atBottom(t)) sawBottom = true;
     msgFill();
     diaryScan();
+    phoneScan();
     updatePanel();
     return lastLinked;
   }
@@ -1038,7 +1039,7 @@
    * 見出しの行 p(名前の span・「·」・何番目の記録の span)・題 h3・区切り線・段落 p(改行は whitespace-pre-line)。
    * 中身が届くまでは article が無い(回る印だけ)。今の日記と隣の日記だけ中身を持つ。
    * 一覧の画面(題と書き出しの 1 段落)は article ではないので読まない。talklog は押さない(新しく書かせるとピースがかかる)。
-   * どの発言の日記か(appliedMessageId)は画面に出ないので、トークのログには入れず、別のファイルで書き出す(exportDiaries。2026-12-08 ユーザーが案 B を選択)
+   * どの発言の日記か(appliedMessageId)は画面に出ないので、トークのログには入れず、別のファイルで書き出す(exportPlugins。2026-12-08 ユーザーが案 B を選択)
    */
   var DIARY_ROOT = '[data-testid="character-diary-safe-area"]';
   var diaries = new Map();   // 名前|何番目|題 → { name, nth, seq, title, paragraphs }。初めて読んだ順
@@ -1102,9 +1103,295 @@
   }
   function diaryGuide() {
     var n = diaries.size;
-    if (diaryOpen()) return { text: n ? '日記を読んでいます(' + n + '冊)。めくると、ほかの日記も入ります。' : '日記を開くと、その日記を保存します。' };
-    if (!n) return null;
-    return { text: '日記を' + n + '冊読みました(' + diaryCounts() + ')。「日記を書き出す」を押すと、トークとは別のファイルに保存します。' };
+    return { text: n ? '日記を読んでいます(' + n + '冊)。めくると、ほかの日記も入ります。' : '日記を開くと、その日記を保存します。' };
+  }
+
+  /* ------------------------------------------------------------ スマホをのぞく(zeta の phone-peek プラグイン。1.6.0)
+   * プラグインの一覧からだけ開ける。持ち主を選ぶ画面(phone-peek-select。選んだ人は aria-pressed の button)→ ロック画面 →
+   * ホーム画面(phone-peek-home-screen。上に時刻と日付)→ アプリ。前の記録も、選ぶ画面から同じ作りのスマホで開く。
+   * アプリの画面に目印は無く、アプリの名前は訳文なので、並び方の特徴でアプリを見分ける(TESTING.md の 5)。
+   * 利用者が開いた画面だけ読み、押さない(新しく覗くとピースがかかる)。どの発言の時点のスマホかは画面に出ないので、
+   * 日記と同じ別のファイルに入れる(2026-12-08)。同じ人でも覗いた時点ごとに中身が違うので、持ち主とホーム画面の日付で分ける
+   */
+  var PHONE_ROOT = '[data-testid="phone-peek-panel"]';
+  var PHONE_APPS = ['calls', 'threads', 'videos', 'notes', 'wallet', 'browser', 'weather', 'events'];   // zeta のホーム画面の並び
+  var PHONE_NAMES = { calls: '電話', threads: 'メッセージ', videos: 'Zプレイ', notes: 'メモ', wallet: 'ウォレット', browser: 'ブラウザ', weather: '天気', events: 'カレンダー' };
+  var phones = new Map();   // 持ち主|ホーム画面の日付 → スマホ。初めて読んだ順
+  var phoneOwner = '', phoneDate = '', phoneTime = '', phoneWhere = '';   // phoneWhere: select・home・app(案内に使う)
+  function phoneOpen() { return !!document.querySelector(PHONE_ROOT); }
+  function txt(e) { return e ? oneLine(e.textContent) : ''; }
+  function kids(e) { return e ? Array.prototype.slice.call(e.children) : []; }
+  function hasCls(e, c) { return !!(e && e.classList && e.classList.contains(c)); }
+  function newPhone(owner, date) {
+    return { owner: owner, date: date, time: '', titles: {}, subs: {}, calls: [], threads: [], notes: [], videos: [], browser: [], events: [],
+      wallet: { card: '', items: [] }, weather: null };
+  }
+  function curPhone() {
+    var key = phoneOwner + '|' + phoneDate, p = phones.get(key);
+    if (!p) { p = newPhone(phoneOwner, phoneDate); phones.set(key, p); }
+    if (phoneTime && !p.time) p.time = phoneTime;
+    return p;
+  }
+  /** 持ち主か日付が後から分かったとき(パネルを開く前にスマホを開いていたなど)、分からないまま読んだ分を付け替える */
+  function rekeyPhone(owner, date) {
+    var from = phoneOwner + '|' + phoneDate, to = owner + '|' + date;
+    phoneOwner = owner; phoneDate = date;
+    if (from === to || !phones.has(from)) return;
+    var p = phones.get(from);
+    phones.delete(from);
+    if (phones.has(to)) { mergePhone(phones.get(to), p); return; }
+    p.owner = owner; p.date = date;
+    phones.set(to, p);
+  }
+  function mergePhone(a, b) {
+    PHONE_APPS.forEach(function (k) { if (b.titles[k] && !a.titles[k]) a.titles[k] = b.titles[k]; if (b.subs[k] && !a.subs[k]) a.subs[k] = b.subs[k]; });
+    mergeList(a.calls, b.calls, keyCall); mergeList(a.videos, b.videos, keyVideo); mergeList(a.browser, b.browser, keyBrowser);
+    mergeList(a.events, b.events, keyEvent); mergeList(a.wallet.items, b.wallet.items, keyPay);
+    if (!a.wallet.card) a.wallet.card = b.wallet.card;
+    if (!a.weather) a.weather = b.weather;
+    b.threads.forEach(function (t) { var x = findBy(a.threads, 'name', t.name); if (!x) a.threads.push(t); else if (t.messages && !x.messages) x.messages = t.messages; });
+    b.notes.forEach(function (n) { var x = findBy(a.notes, 'title', n.title); if (!x) a.notes.push(n); else if (n.body !== null && x.body === null) { x.body = n.body; x.stamp = n.stamp; } });
+  }
+  function findBy(arr, k, v) { for (var i = 0; i < arr.length; i++) if (arr[i][k] === v) return arr[i]; return null; }
+  function keyCall(x) { return [x.name, x.dir, x.dur, x.when].join('|'); }
+  function keyVideo(x) { return [x.day, x.title, x.channel, x.watched].join('|'); }
+  function keyBrowser(x) { return [x.text, x.sub, x.when].join('|'); }
+  function keyEvent(x) { return [x.title, x.date, x.time].join('|'); }
+  function keyPay(x) { return [x.merchant, x.date, x.amount, x.memo].join('|'); }
+  /**
+   * 一覧を継ぎ足す。今の画面が前に読んだ分を全部含んでいれば画面の順に置き換え、
+   * そうでなければ(カレンダーで日を選んで絞ったときなど)無い物だけ後ろに足す。変わったら true
+   */
+  function mergeList(arr, items, keyf) {
+    var have = arr.map(keyf), now = items.map(keyf);
+    if (have.every(function (k) { return now.indexOf(k) >= 0; })) {
+      var ch = now.length !== have.length || now.some(function (k, i) { return k !== have[i]; });
+      arr.length = 0;
+      Array.prototype.push.apply(arr, items);
+      return ch;
+    }
+    var n = 0;
+    items.forEach(function (x, i) { if (have.indexOf(now[i]) < 0) { arr.push(x); have.push(now[i]); n++; } });
+    return n > 0;
+  }
+
+  function phoneScan() {
+    var root = document.querySelector(PHONE_ROOT);
+    if (!root) { phoneWhere = ''; return false; }
+    var sel = root.querySelector('[data-testid="phone-peek-select"]');
+    if (sel) {
+      // 選ぶ画面では、次に開くスマホの持ち主だけ覚える(日付はホーム画面で分かる)
+      var on = sel.querySelector('button[aria-pressed="true"]');
+      var nm = on ? oneLine(on.getAttribute('aria-label') || on.textContent) : '';
+      if (nm) phoneOwner = nm;
+      phoneDate = ''; phoneTime = ''; phoneWhere = 'select';
+      return false;
+    }
+    var home = root.querySelector('[data-testid="phone-peek-home-screen"]');
+    if (home) {
+      var ps = home.querySelectorAll('p');
+      if (ps.length >= 2) { rekeyPhone(phoneOwner, txt(ps[1])); phoneTime = txt(ps[0]); }
+      phoneWhere = 'home';
+      return false;
+    }
+    phoneWhere = 'app';
+    return readPhoneApp(root);
+  }
+  /** 持ち主の名前が画面に出ていたら(ウォレットのカード・設定)、まだ分からないときだけ使う */
+  function ownerSeen(name) { if (name && !phoneOwner) rekeyPhone(name, phoneDate); }
+  function readPhoneApp(root) {
+    // 設定(切り替えのスイッチがある画面)は持ち主の名前だけ見る
+    if (root.querySelector('[role="switch"]')) {
+      var big = root.querySelector('span.text-lg');
+      ownerSeen(txt(big));
+      return false;
+    }
+    var head = null, hs = root.querySelectorAll('h3');
+    for (var i = 0; i < hs.length; i++) if (hasCls(hs[i], 'text-2xl')) { head = hs[i]; break; }
+    var title = txt(head), sub = head && head.nextElementSibling && head.nextElementSibling.tagName === 'P' ? txt(head.nextElementSibling) : '';
+    // やり取りの画面: 吹き出し(p.rounded-2xl)が並ぶ。上の見出しが相手の名前
+    var bubbles = Array.prototype.filter.call(root.querySelectorAll('p.rounded-2xl'), function (b) { return hasCls(b.parentElement, 'items-end'); });
+    if (bubbles.length) return readPhoneThread(root, bubbles);
+    var art = root.querySelector('article');
+    if (art && art.querySelector('h4')) return readPhoneNote(root, art);
+    var h4 = root.querySelector('h4');
+    if (h4) return readPhoneWeather(h4);
+    var lis = root.querySelectorAll('ul > li'), app = '', rows = [];
+    for (var j = 0; j < lis.length; j++) {
+      var k = phoneLiKind(lis[j]);
+      if (!k) continue;
+      if (!app) app = k;
+      if (k !== app) continue;
+      var r = PHONE_READ[k](lis[j]);
+      if (r) rows.push(r);
+    }
+    if (!app) return false;
+    var p = curPhone(), changed = false;
+    if (title && p.titles[app] !== title) { p.titles[app] = title; changed = true; }
+    if (sub && p.subs[app] !== sub) { p.subs[app] = sub; changed = true; }
+    if (app === 'wallet') {
+      var card = Array.prototype.filter.call(root.querySelectorAll('span'), function (s) { return /^•{2,}/.test(txt(s)); })[0];
+      if (card) { ownerSeen(txt(card.previousElementSibling)); if (p.wallet.card !== txt(card)) { p.wallet.card = txt(card); changed = true; } }
+      return mergeList(p.wallet.items, rows, keyPay) || changed;
+    }
+    if (app === 'threads') {
+      rows.forEach(function (r) {
+        var t = findBy(p.threads, 'name', r.name);
+        if (!t) { r.messages = null; r.unreadAt = -1; r.unreadLabel = ''; p.threads.push(r); changed = true; return; }
+        if (t.when !== r.when || t.last !== r.last || t.unread !== r.unread) { t.when = r.when; t.last = r.last; t.unread = r.unread; changed = true; }
+      });
+      return changed;
+    }
+    if (app === 'notes') {
+      rows.forEach(function (r) {
+        var n = findBy(p.notes, 'title', r.title);
+        if (!n) { r.stamp = ''; r.body = null; p.notes.push(r); changed = true; return; }
+        if (n.when !== r.when || n.preview !== r.preview) { n.when = r.when; n.preview = r.preview; changed = true; }
+      });
+      return changed;
+    }
+    var keyf = { calls: keyCall, videos: keyVideo, browser: keyBrowser, events: keyEvent }[app];
+    return mergeList(p[app], rows, keyf) || changed;
+  }
+  /** li の作りでアプリを見分ける(どれでもなければ '') */
+  function phoneLiKind(li) {
+    var c = kids(li), f = c[0];
+    if (!f) return '';
+    if (f.tagName === 'BUTTON') {   // メッセージの一覧(頭文字の丸) と メモの一覧(角丸の印)
+      var g = f.firstElementChild;
+      if (hasCls(g, 'relative')) return 'threads';
+      if (hasCls(g, 'rounded-lg')) return 'notes';
+      return '';
+    }
+    if (li.querySelector('[data-testid="phone-peek-video-cover"]')) return 'videos';
+    if (f.tagName.toLowerCase() === 'svg') return 'calls';
+    if (hasCls(f, 'w-1')) return 'events';
+    if (hasCls(f, 'rounded-lg') && c.length >= 3) return 'browser';
+    if (c.length === 2 && hasCls(c[1], 'tabular-nums')) return 'wallet';
+    return '';
+  }
+  /** span の中の文字のある span(区切りの縦線は aria-hidden で文字が無い) */
+  function textSpans(e) { return kids(e).filter(function (s) { return s.getAttribute('aria-hidden') !== 'true' && txt(s); }).map(txt); }
+  var PHONE_READ = {
+    calls: function (li) {
+      var c = kids(li), col = kids(c[1]), meta = textSpans(col[1]);
+      return { name: txt(col[0]), dir: meta[0] || '', dur: meta.slice(1).join(' '), when: txt(c[2]) };
+    },
+    threads: function (li) {
+      var b = li.firstElementChild, col = kids(b.children[1]), top = kids(col[0]);
+      return { name: txt(top[0]), when: txt(top[1]), last: txt(col[1]), unread: !!b.querySelector('[role="img"]') };
+    },
+    notes: function (li) {
+      var b = li.firstElementChild, col = kids(b.children[1]), top = kids(col[0]);
+      return { title: txt(top[0]), when: txt(top[1]), preview: txt(col[1]) };
+    },
+    videos: function (li) {
+      var sec = li.closest('section'), hd = sec && sec.querySelector('header'), hk = kids(hd);
+      var cover = li.querySelector('[data-testid="phone-peek-video-cover"]');
+      var col = kids(kids(li)[1]);
+      return { day: txt(hk[0]), aside: txt(hk[1]), title: txt(col[0]), channel: txt(col[1]), watched: txt(col[2]), cover: txt(cover) };
+    },
+    browser: function (li) {
+      var c = kids(li), col = kids(c[1]);
+      return { text: txt(col[0]), sub: txt(col[1]), when: txt(c[2]) };
+    },
+    events: function (li) {
+      var c = kids(li), col = kids(c[1]), dt = textSpans(col[1]);
+      return { title: txt(col[0]), date: dt[0] || '', time: dt.slice(1).join(' '), place: txt(col[2]) };
+    },
+    wallet: function (li) {
+      var c = kids(li), col = kids(c[0]), meta = textSpans(col[1]);
+      return { merchant: txt(col[0]), category: meta.length > 1 ? meta[0] : '', date: meta[meta.length - 1] || '', memo: txt(col[2]), amount: txt(c[1]) };
+    }
+  };
+  /** やり取りの中: 日付の区切り p(真ん中寄せ)・未読の区切り p・吹き出しの行 div(自分の発言は flex-row-reverse。時刻はまとまりの最後にだけ) */
+  function readPhoneThread(root, bubbles) {
+    var h = null, hs = root.querySelectorAll('h3');
+    for (var i = 0; i < hs.length; i++) if (hasCls(hs[i], 'text-center')) { h = hs[i]; break; }
+    var name = txt(h), box = bubbles[0].parentElement.parentElement;
+    var msgs = [], day = '', unreadAt = -1, unreadLabel = '';
+    kids(box).forEach(function (e) {
+      if (e.tagName === 'P') {
+        if (hasCls(e, 'text-center')) day = txt(e);
+        else { unreadAt = msgs.length; unreadLabel = txt(e); }
+        return;
+      }
+      var b = e.querySelector('p');
+      if (!b) return;
+      var t = e.querySelector('time');
+      msgs.push({ from: hasCls(e, 'flex-row-reverse') ? 'owner' : 'contact', text: paraText(b), day: day, time: txt(t), at: t ? t.getAttribute('datetime') || '' : '' });
+    });
+    if (!name || !msgs.length) return false;
+    var p = curPhone(), t = findBy(p.threads, 'name', name);
+    if (!t) { t = { name: name, when: '', last: msgs[msgs.length - 1].text, unread: false, messages: null, unreadAt: -1, unreadLabel: '' }; p.threads.push(t); }
+    if (t.messages && JSON.stringify(t.messages) === JSON.stringify(msgs) && t.unreadAt === unreadAt) return false;
+    t.messages = msgs; t.unreadAt = unreadAt; t.unreadLabel = unreadLabel;
+    return true;
+  }
+  /** メモを開いた画面: article の中に 更新日時の p・題 h4・本文 p(改行はそのまま)。上の戻るの横にアプリの名前 */
+  function readPhoneNote(root, art) {
+    var ps = art.querySelectorAll('p'), title = txt(art.querySelector('h4'));
+    if (!title) return false;
+    var stamp = txt(ps[0]), body = ps.length > 1 ? paraText(ps[ps.length - 1]) : '';
+    var p = curPhone(), n = findBy(p.notes, 'title', title);
+    var app = root.querySelector('span.text-primary-300');
+    if (app && txt(app) && !p.titles.notes) p.titles.notes = txt(app);
+    if (!n) { n = { title: title, when: '', preview: '', stamp: '', body: null }; p.notes.push(n); }
+    if (n.body === body && n.stamp === stamp) return false;
+    n.body = body; n.stamp = stamp;
+    return true;
+  }
+  /** 天気: 場所の h4 の前後の p(前は「現在地」などの札、後ろは気温・空模様・日付・観測時刻) */
+  function readPhoneWeather(h4) {
+    var before = [], after = [], e;
+    for (e = h4.previousElementSibling; e; e = e.previousElementSibling) if (txt(e)) before.unshift(txt(e));
+    for (e = h4.nextElementSibling; e; e = e.nextElementSibling) if (txt(e)) after.push(txt(e));
+    var w = { label: before.join(' '), place: txt(h4), lines: after };
+    var p = curPhone();
+    if (p.weather && JSON.stringify(p.weather) === JSON.stringify(w)) return false;
+    p.weather = w;
+    return true;
+  }
+  function phoneFilled(p) {
+    return PHONE_APPS.filter(function (k) {
+      if (k === 'wallet') return p.wallet.items.length > 0;
+      if (k === 'weather') return !!p.weather;
+      return p[k].length > 0;
+    });
+  }
+  /** 書き出す物(中身を一つも読んでいないスマホは入れない) */
+  function phoneList() {
+    var out = [];
+    phones.forEach(function (p) { if (phoneFilled(p).length) out.push(p); });
+    return out;
+  }
+  function phoneLabel(p) { return (p.owner || '持ち主不明') + (p.date ? ' ' + p.date.replace(/\s*\S曜日$/, '') : ''); }   // 案内は短く(曜日は外す)
+  function phoneGuide() {
+    if (phoneWhere === 'select') return { text: '持ち主を選んでスマホを開くと、見た画面の中身を保存します。' };
+    if (phoneWhere === 'home' || phoneWhere === 'app') {
+      var p = phones.get(phoneOwner + '|' + phoneDate), n = p ? phoneFilled(p).length : 0;
+      return { text: 'スマホを読んでいます(' + (phoneOwner || '持ち主不明') + (n ? '・アプリ' + n + '個' : '') + ')。開いたアプリの中身が入ります。やり取りとメモは、開いた物だけ全文が入ります。' };
+    }
+    return null;
+  }
+
+  /* 日記とスマホは同じ別のファイルに書き出す(1.6.0)。どちらかだけなら、その名前で */
+  function plugJoin(d, p) {   // 「日記を2冊」「スマホを1台」「日記2冊とスマホ1台を」(後ろに「書き出しました」などが続く)
+    return d && p ? '日記' + d + 'とスマホ' + p + 'を' : d ? '日記を' + d : 'スマホを' + p;
+  }
+  function plugWhat() {
+    var n = diaries.size, m = phoneList().length;
+    return plugJoin(n ? n + '冊' : '', m ? m + '台' : '');
+  }
+  function plugKind() { var n = diaries.size, m = phoneList().length; return n && m ? '日記とスマホ' : m ? 'スマホ' : '日記'; }
+  function plugCount() { return diaries.size + phoneList().length; }
+  function plugGuide() {
+    if (diaryOpen()) return diaryGuide();
+    if (phoneOpen()) return phoneGuide();
+    var n = diaries.size, list = phoneList();
+    if (!n && !list.length) return null;
+    var what = plugJoin(n ? n + '冊(' + diaryCounts() + ')' : '', list.length ? list.length + '台(' + list.map(phoneLabel).join('・') + ')' : '');
+    return { text: what + '読みました。「' + plugKind() + 'を書き出す」を押すと、トークとは別のファイルに保存します。' };
   }
 
   /* ------------------------------------------------------------ スクロール */
@@ -1469,11 +1756,11 @@
   }
 
   /**
-   * 日記のファイル(1.5.0)。トークのログとは別のファイルで、人ごとに何番目かの順に並べる。
-   * JSON は id="talklog-plugins"(トークのログの talklog-data とは別。ログを読む道具に入れても、ログとは取り違えない)。
-   * あとでスマホをのぞくの中身も、同じファイルの別の欄に足す
+   * 日記とスマホのファイル(日記 1.5.0・スマホ 1.6.0)。トークのログとは別のファイル。
+   * 日記は人ごとに何番目かの順、スマホは持ち主と日付ごとに、zeta のホーム画面の並びでアプリを並べる。
+   * JSON は id="talklog-plugins"(トークのログの talklog-data とは別。ログを読む道具に入れても、ログとは取り違えない)
    */
-  function buildDiaryHtml(list) {
+  function buildPlugHtml(list, plist) {
     var title = pageTitle(), now = new Date();
     var names = [], by = {};
     list.forEach(function (d) { if (!by[d.name]) { by[d.name] = []; names.push(d.name); } by[d.name].push(d); });
@@ -1483,8 +1770,13 @@
           d.paragraphs.map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</article>';
       }).join('\n') + '</section>';
     }).join('\n');
-    var data = JSON.stringify({ app: 'talklog', kind: 'plugins', version: 1, tool: VER, title: title, savedAt: now.toISOString(), diaries: list })
+    body += plist.map(phoneHtml).join('\n');
+    var data = JSON.stringify({ app: 'talklog', kind: 'plugins', version: 1, tool: VER, title: title, savedAt: now.toISOString(), diaries: list, phones: plist })
       .replace(/</g, '\\u003c');
+    var meta = [];
+    if (list.length) meta.push('日記 ' + list.length + '冊');
+    if (plist.length) meta.push('スマホ ' + plist.length + '台');
+    var kind = list.length && plist.length ? '日記とスマホ' : plist.length ? 'スマホ' : '日記';
     var css = [
       ':root{--bg:#f5f7fb;--card:#fff;--line:#e6e3fa;--text:#2c2c2c;--muted:#6b6478;--accent:#6d5dfc}',
       '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.75 "Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,sans-serif}',
@@ -1495,24 +1787,100 @@
       'article{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 22px 20px;margin:0 0 16px}',
       '.nth{font-size:12px;font-weight:700;color:var(--muted)}h3{font-size:17px;margin:4px 0 14px;padding-bottom:12px;border-bottom:1px solid var(--line)}',
       'article p{margin:0 0 12px;white-space:pre-line;overflow-wrap:anywhere}article p:last-child{margin-bottom:0}',
+      // スマホ(1.6.0)
+      '.phone{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px 20px;margin:0 0 18px}',
+      '.phone h2{margin:0 0 2px}.phone .when{font-size:12px;color:var(--muted);margin-bottom:6px}',
+      '.app{font-size:14px;margin:20px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:baseline}',
+      '.app small{font-size:11.5px;font-weight:400;color:var(--muted)}',
+      '.rows{list-style:none;margin:0;padding:0}.rows li{display:flex;gap:10px;align-items:baseline;padding:6px 0;border-top:1px solid #f0eef8}.rows li:first-child{border-top:0}',
+      '.rows .main{flex:1;min-width:0;overflow-wrap:anywhere}.rows .sub{display:block;font-size:12px;color:var(--muted)}.rows .end{flex:none;font-size:12px;color:var(--muted);text-align:right}',
+      '.rows .amt{font-size:14px;color:var(--text);font-weight:700}.rows .day{display:block;font-size:12px;font-weight:700;color:var(--accent);padding-top:6px}',
+      '.thread{margin:10px 0 14px}.thread h4{font-size:13.5px;margin:0 0 6px}.thread .list{font-size:12px;color:var(--muted);margin:0 0 6px}',
+      '.bub{display:flex;gap:6px;align-items:flex-end;margin:3px 0}.bub p{margin:0;max-width:78%;padding:6px 12px;border-radius:16px;background:#f0eef8;white-space:pre-wrap;overflow-wrap:anywhere}',
+      '.bub.me{flex-direction:row-reverse}.bub.me p{background:var(--accent);color:#fff}.bub time{flex:none;font-size:10.5px;color:var(--muted)}',
+      '.sep{text-align:center;font-size:11.5px;color:var(--muted);margin:8px 0 4px}.sep.unread{display:flex;gap:8px;align-items:center}.sep.unread:before,.sep.unread:after{content:"";flex:1;border-top:1px solid var(--line)}',
+      '.note{margin:8px 0 12px}.note .stamp{font-size:11.5px;color:var(--muted)}.note h4{font-size:14px;margin:2px 0 4px}.note p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.note .pv{color:var(--muted);font-size:12.5px}',
+      '.wx{font-size:14px}.wx b{font-size:16px}',
       'footer{margin-top:40px;font-size:11.5px;color:var(--muted);text-align:center}',
-      '@media print{body{background:#fff}article{break-inside:avoid}}'
+      '@media print{body{background:#fff}article,.phone{break-inside:avoid}}'
     ].join('\n');
     return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<title>' + esc(title) + ' 日記 — talklog</title><style>' + css + '</style></head><body><div class="wrap">' +
-      '<header><h1>' + esc(title) + '</h1><div class="meta">日記 ' + list.length + '冊 ／ 書き出し: ' + esc(now.toLocaleString('ja-JP')) + '</div></header>' +
+      '<title>' + esc(title) + ' ' + kind + ' — talklog</title><style>' + css + '</style></head><body><div class="wrap">' +
+      '<header><h1>' + esc(title) + '</h1><div class="meta">' + meta.join(' ／ ') + ' ／ 書き出し: ' + esc(now.toLocaleString('ja-JP')) + '</div></header>' +
       body +
-      '<footer>talklog で保存した日記です(zeta非公式ツール)。どの場面の日記かは保存されません。</footer>' +
+      '<footer>talklog で保存した' + (kind === '日記' ? kind : kind + 'の中身') + 'です(zeta非公式ツール)。' + (kind === '日記' ? 'どの場面の日記か' : 'どの場面の物か') + 'は保存されません。</footer>' +
       '</div><script type="application/json" id="talklog-plugins">' + data + '</' + 'script></body></html>';
   }
-  /** 日記を書き出す。トークのログの状態(前回の続き・遡った所)には触れない */
+  /** スマホ 1 台ぶん。アプリの名前と小見出しは zeta の画面に出ていた物(読めなかったときは日本語の名前) */
+  function phoneHtml(p) {
+    var apps = phoneFilled(p).map(function (k) {
+      var h = '<h3 class="app">' + esc(p.titles[k] || PHONE_NAMES[k]) + (p.subs[k] ? '<small>' + esc(p.subs[k]) + '</small>' : '') + '</h3>';
+      return h + PHONE_HTML[k](p);
+    }).join('\n');
+    var when = [p.date, p.time].filter(Boolean).join(' ');
+    return '<section class="phone"><h2>' + esc((p.owner ? p.owner + 'の' : '') + 'スマホ') + '</h2>' +
+      (when ? '<div class="when">スマホの日時: ' + esc(when) + '</div>' : '') + apps + '</section>';
+  }
+  function rowLi(main, sub, end) {
+    return '<li><span class="main">' + main + (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '</span>' + (end ? '<span class="end">' + end + '</span>' : '') + '</li>';
+  }
+  var PHONE_HTML = {
+    calls: function (p) {
+      return '<ul class="rows">' + p.calls.map(function (c) { return rowLi(esc(c.name), [c.dir, c.dur].filter(Boolean).join(' '), esc(c.when)); }).join('') + '</ul>';
+    },
+    threads: function (p) {
+      return p.threads.map(function (t) {
+        var h = '<div class="thread"><h4>' + esc(t.name) + '</h4>';
+        if (!t.messages) return h + '<p class="list">' + esc([t.when, t.last].filter(Boolean).join(' ')) + '(開いていないので、一覧に出ていた分だけ)</p></div>';
+        var day = null;
+        return h + t.messages.map(function (m, i) {
+          var s = '';
+          if (m.day !== day) { day = m.day; if (day) s += '<div class="sep">' + esc(day) + '</div>'; }
+          if (i === t.unreadAt) s += '<div class="sep unread">' + esc(t.unreadLabel || '未読') + '</div>';
+          return s + '<div class="bub' + (m.from === 'owner' ? ' me' : '') + '"><p>' + esc(m.text) + '</p>' + (m.time ? '<time' + (m.at ? ' datetime="' + esc(m.at) + '"' : '') + '>' + esc(m.time) + '</time>' : '') + '</div>';
+        }).join('') + '</div>';
+      }).join('\n');
+    },
+    videos: function (p) {
+      var day = null;
+      return '<ul class="rows">' + p.videos.map(function (v) {
+        var d = [v.day, v.aside].filter(Boolean).join(' ');
+        var s = d !== day ? '<span class="day">' + esc(d) + '</span>' : '';
+        day = d;
+        return rowLi(s + esc(v.title), [v.channel, v.cover ? '(' + v.cover + ')' : ''].filter(Boolean).join(' '), esc(v.watched));
+      }).join('') + '</ul>';
+    },
+    notes: function (p) {
+      return p.notes.map(function (n) {
+        if (n.body === null) return '<div class="note"><div class="stamp">' + esc(n.when) + '</div><h4>' + esc(n.title) + '</h4><p class="pv">' + esc(n.preview) + '(開いていないので、一覧に出ていた分だけ)</p></div>';
+        return '<div class="note"><div class="stamp">' + esc(n.stamp || n.when) + '</div><h4>' + esc(n.title) + '</h4><p>' + esc(n.body) + '</p></div>';
+      }).join('\n');
+    },
+    wallet: function (p) {
+      return (p.wallet.card ? '<div class="when">カード ' + esc(p.wallet.card) + '</div>' : '') + '<ul class="rows">' + p.wallet.items.map(function (w) {
+        return rowLi(esc(w.merchant), [w.category, w.date].filter(Boolean).join(' ／ ') + (w.memo ? ' ／ ' + w.memo : ''), '<span class="amt">' + esc(w.amount) + '</span>');
+      }).join('') + '</ul>';
+    },
+    browser: function (p) {
+      return '<ul class="rows">' + p.browser.map(function (b) { return rowLi(esc(b.text), b.sub, esc(b.when)); }).join('') + '</ul>';
+    },
+    weather: function (p) {
+      var w = p.weather;
+      return '<div class="wx">' + (w.label ? esc(w.label) + ' ' : '') + '<b>' + esc(w.place) + '</b><br>' + w.lines.map(esc).join(' ／ ') + '</div>';
+    },
+    events: function (p) {
+      return '<ul class="rows">' + p.events.map(function (e) { return rowLi(esc(e.title), [e.date, e.time].filter(Boolean).join(' ') + (e.place ? ' ／ ' + e.place : ''), ''); }).join('') + '</ul>';
+    }
+  };
+  /** 日記とスマホを書き出す。トークのログの状態(前回の続き・遡った所)には触れない */
   var extraBusy = false, extraPrev = null;
-  async function exportDiaries() {
-    if (extraBusy || !diaries.size) return;
+  async function exportPlugins() {
+    if (extraBusy || !plugCount()) return;
     extraBusy = true;
     diaryScan();
-    var list = diaryList();
-    var file = { kind: 'extra', name: fileName('日記'), html: buildDiaryHtml(list), n: list.length };
+    phoneScan();
+    var list = diaryList(), plist = phoneList();
+    var file = { kind: 'extra', name: fileName(plugKind()), html: buildPlugHtml(list, plist), n: list.length + plist.length, what: plugWhat() };
     var ok = true;
     if (!inFrame()) downloadHtml(file.name, file.html);
     else ok = await saveViaHost(file);
@@ -1520,12 +1888,12 @@
     if (ok) { extraSaved(file); return; }
     pending = file;
     extraPrev = state;
-    setState('savefail', list.length);
+    setState('savefail', file.n);
   }
   function extraSaved(file) {
     if (state === 'savefail') setState(!extraPrev || extraPrev === 'done' || extraPrev === 'savefail' ? 'ready' : extraPrev);
     extraPrev = null;
-    say('日記を' + file.n + '冊書き出しました。トークのログとは別のファイルです。');
+    say(file.what + '書き出しました。トークのログとは別のファイルです。');
   }
 
   async function exportNow() {
@@ -1950,7 +2318,7 @@
     ui.body.appendChild(ui.alt);
     ui.diaRow = el('div', { class: 'row alt' });
     ui.diaBtn = el('button', { class: 'b' }, '日記を書き出す');
-    ui.diaBtn.addEventListener('click', exportDiaries);
+    ui.diaBtn.addEventListener('click', exportPlugins);
     ui.diaRow.appendChild(ui.diaBtn);
     ui.body.appendChild(ui.diaRow);
     ui.body.appendChild(ui.opt);
@@ -1989,7 +2357,7 @@
       if (mleft) msgOverride.text += ' 中身を入れていないメッセージが' + mleft + '件あります。';
     }
     if (s === 'savefail') {
-      msgOverride = { warn: true, text: (pending && pending.kind === 'extra' ? '日記を' + n + '冊' : n + '件を') + 'まとめましたが、ファイルを保存できませんでした。zeta のページ(zeta-ai.io)でも talklog が動くよう、拡張機能の許可を確かめてください。下のボタンでも保存できます。' };
+      msgOverride = { warn: true, text: (pending && pending.kind === 'extra' ? pending.what : n + '件を') + 'まとめましたが、ファイルを保存できませんでした。zeta のページ(zeta-ai.io)でも talklog が動くよう、拡張機能の許可を確かめてください。下のボタンでも保存できます。' };
     }
     updatePanel();
   }
@@ -2036,11 +2404,12 @@
     ui.exp.disabled = state === 'exporting' || state === 'sweeping' || state === 'climbing' || !exportReady();
     ui.climb.disabled = state === 'exporting' || state === 'sweeping';
     ui.alt.style.display = state === 'savefail' ? '' : 'none';
-    // 日記(1.5.0): 書き出しはトークのログと別。遡っている間と書き出している間は押せない
-    var dd = state === 'exporting' || state === 'savefail' ? null : diaryGuide();
+    // 日記(1.5.0)とスマホ(1.6.0): 書き出しはトークのログと別。遡っている間と書き出している間は押せない
+    var dd = state === 'exporting' || state === 'savefail' ? null : plugGuide();
     ui.dia.textContent = dd ? dd.text : '';
     ui.dia.style.display = dd ? '' : 'none';
-    ui.diaRow.style.display = diaries.size && state !== 'savefail' ? '' : 'none';
+    ui.diaRow.style.display = plugCount() && state !== 'savefail' ? '' : 'none';
+    ui.diaBtn.textContent = plugKind() + 'を書き出す';
     ui.diaBtn.disabled = extraBusy || state === 'exporting' || state === 'sweeping' || state === 'climbing';
     if (folded) miniLabel(n);
   }
@@ -2067,7 +2436,7 @@
     ui.mini.textContent = '';
     var b = el('b', null, 'talklog');
     ui.mini.appendChild(b);
-    ui.mini.appendChild(document.createTextNode(n + '件' + (diaries.size ? '・日記 ' + diaries.size + '冊' : '') + (state === 'climbing' ? '・遡っています' : '')));
+    ui.mini.appendChild(document.createTextNode(n + '件' + (diaries.size ? '・日記 ' + diaries.size + '冊' : '') + (phoneList().length ? '・スマホ ' + phoneList().length + '台' : '') + (state === 'climbing' ? '・遡っています' : '')));
   }
 
   function startWatching() {
@@ -2159,7 +2528,7 @@
         torn: torn.map(function (h) { return { prev: h.prev.keys.slice(), after: h.after.slice(), fb: h.prev.fb, afterFb: h.afterFb }; }),
         dreams: { read: Array.from(dreams.keys()), tried: Array.from(dreamTried), cards: Array.from(dreamCards.keys()) },
         msgs: { lines: msgLineKeys(), read: Array.from(msgReads.keys()) },
-        diaries: diaryList() };
+        diaries: diaryList(), phones: phoneList() };
     }
   };
 
