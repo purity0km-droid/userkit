@@ -848,6 +848,7 @@
   const byEntry = (r, ctx) => ctx.entryBand && (r.y + r.h === ctx.bottom || r.y + r.h === ctx.bottom - 1) && (ctx.left ? r.x + r.w >= ctx.edgeX - 2 : r.x <= ctx.edgeX + 2);
   const touchesHall = (r, ctx) => (ctx.halls ? ctx.halls.some((hl) => sharesEdge(r, hl))
     : (ctx.edgeX === undefined || r.x === ctx.edgeX || r.x + r.w === ctx.edgeX) && (ctx.edgeY === undefined || r.y === ctx.edgeY));
+  /** 1 つの項目 x を長方形 r に置いたときの重さ(書いた広さとのずれ・形・廊下や外壁への接し方・位置関係・水回りの上下)。split が分け方を比べるのに使う。重さの中身は行ごとのコメント */
   function leafCost(r, x, ctx) {
     const a = r.w * r.h, asp = Math.max(r.w / r.h, r.h / r.w), dev = Math.abs(a - x.weight * ctx.scale);
     if (x.filler) return dev;   // 残りの空きは形を問わない
@@ -1289,6 +1290,7 @@
     const moved = W >= LIVING_COL_W ? withLivingRooms(zones, links) : null;
     return (moved && hallPlan(moved, v, W, D, wide, links, north)) || hallPlan(zones, v, W, D, wide, links, north);
   }
+  /** layoutHall の中身。玄関から奥へ廊下を通し、LDK などを奥の帯に、水回りと居室を廊下の両側に割り付ける。方角は北の向きで廊下の左右と手前・奥の目安に直す。通せない足もとは null */
   function hallPlan(zones, v, W, D, wide, links, north) {
     if (W < 5 || D < 5) return null;
     const cellsIn = (list) => list.reduce((n, x) => n + x.weight * 2, 0);
@@ -1906,6 +1908,10 @@
     });
     return best;
   }
+  /**
+   * 1 つの階の割り付け。廊下を通す 1 階だけの住まいは layoutHall。ほかは部屋を fill する。2 階以上は先に階段の列(マンション一棟・屋敷は折り返し階段の核)を置き、
+   * 中廊下の形(layoutBranch)・列を切った形(layoutCut)とも比べて、通り抜けの少ない方(同じなら軽い方)を返す
+   */
   function layoutFloor(s, v, key, W, D, wide, anchors, north, rev, end) {
     const bld = s.bld, multi = floorKeys(bld).length > 1, ev = multi && bld.ev;
     const links = linksOf(s), zones = hallZones(roomsOn(s, key), bld, links), hallPlan = zones && layoutHall(zones, v, W, D, wide, links, north);
@@ -2181,6 +2187,10 @@
       comp.forEach((q) => Object.assign(q, { grp: main.id, name }));
     });
   }
+  /**
+   * 仕上げの最後。吸いきれずに残った空きを、足もとの縁につながる所は外、2 階より上で下の階が建物なら屋根(上の階に部屋がある所はしない)、残りは点線の候補にする。
+   * 外形を長方形のままにする建物(keepsBox)と地下は候補だけ。数えた候補・外・屋根のます目を返す
+   */
   function settleEmpty(s, floors, W, D) {
     const bld = s.bld, keys = floorKeys(bld).filter((k) => k !== 'R'), ups = keys.filter((k) => /^\d+$/.test(k)).sort((a, b) => a - b);
     const kinds = {};
@@ -4139,6 +4149,7 @@
     }
     g.restore();
   }
+  /** 1 つの階の図を描く(外と屋根・床の色と模様 → 設備 → 候補の部屋 → ポーチの線 → 壁 → 建具 → RC の柱 → 名前と広さ)。o.screen は画面の図、o.A は analyze の結果を使い回すとき */
   function drawFloor(g, s, key, ox, oy, u, o) {
     o = o || {};
     const style = s.style, font = FONT[style], ink = INK[style], [W, D] = s.plan.foot;
@@ -5030,6 +5041,10 @@
   }
   // 建物の種類のうち、並んで出てきても食い違いとみなさない組
   const COMPAT = { ワンルーム: ['アパート', 'マンション'], マンション一棟: ['マンション', 'ビル'], ビル: ['マンション一棟'], マンション: ['マンション一棟', 'タワーマンション', 'ペントハウス'], タワーマンション: ['マンション', 'ペントハウス'], ペントハウス: ['マンション', 'タワーマンション'], 洋館: ['屋敷'], 屋敷: ['洋館'], 一軒家: [], アパート: [], 別荘: [] };
+  /**
+   * talklog の書き出しの発言から住まいの言葉を数える。設定と食い違う建物の言葉(COMPAT で両立する物は除く)と設定より上・下の階(conflicts)、
+   * 設定にない部屋で 3 回以上出る物(missing)、書いた部屋でログに出ない物(quiet)。例の発言は 1 つの言葉に 3 つまで
+   */
   function analyzeLog(data, s) {
     const items = (data.items || []).filter((x) => x && x.body);
     const bld = {}, rooms = {}, above = {}, below = {};
