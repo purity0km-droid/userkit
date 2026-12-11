@@ -1,4 +1,4 @@
-/* userkit 共通: 書体(フォント)の選び方と読み込み(usermix のジャケット・プレイリスト、usermovie が使う)。書体の id は次の 3 種類:
+/* userkit 共通: 書体(フォント)の選び方と読み込み(usermix のジャケット・プレイリスト、usermovie、usertune、userid の書き出しが使う)。書体の id は次の 3 種類:
    'noto' など = おすすめ(CURATED)。ふつうは Google Fonts で、使う太さの CSS を <link> で読み、使う字の分だけ document.fonts.load で待つ。
                  file のある物は assets/fonts/ に同梱した書体(配布条件で再配布を認めている物だけ。ファイルも説明書きも手を加えずに置く)
    'google:名前' = 利用者が貼った Google Fonts の書体の名前(usertune。名前は parseGoogle で取り出す)。太さがあるかは分からないので、無い太さはふつうの太さで読む

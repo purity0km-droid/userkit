@@ -583,24 +583,33 @@
     }
     return h2iPromise;
   }
-  // カードの書体は Google Fonts。書き出しでは、カードに出る字だけに絞った書体(text=)を取り寄せ、データにして画像に埋める
-  const FONT_FAMILIES = ['Noto+Sans+JP:wght@400;500;700', 'Shippori+Mincho:wght@500;700', 'Zen+Maru+Gothic:wght@500;700', 'IBM+Plex+Mono:wght@400;500;600', 'Klee+One:wght@600'];
-  const fontCssCache = new Map();
-  const toDataUrl = (blob) => new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(fr.result); fr.onerror = reject; fr.readAsDataURL(blob); });
-  async function fontCss(text) {
-    const chars = Array.from(new Set(Array.from(text + '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,-/・'))).filter((c) => c.trim()).join('');
-    if (fontCssCache.has(chars)) return fontCssCache.get(chars);
-    const parts = await Promise.all(FONT_FAMILIES.map(async (fam) => {
-      const res = await fetch(`https://fonts.googleapis.com/css2?family=${fam}&text=${encodeURIComponent(chars)}`);
-      if (!res.ok) throw new Error('書体を取り寄せられませんでした');
-      let css = await res.text();
-      const urls = Array.from(new Set((css.match(/url\((https:[^)]+)\)/g) || []).map((u) => u.slice(4, -1))));
-      for (const u of urls) css = css.split(u).join(await toDataUrl(await (await fetch(u)).blob()));
-      return css;
-    }));
-    const css = parts.join('\n');
-    fontCssCache.set(chars, css);
-    return css;
+  // カードの書体は Google Fonts(index.html の <link>)。書き出しでは、使っている書体ごとに、出ている字が入った分割ファイルだけを
+  // KitFonts.embedCss で画像に埋める。字そのものは Google に送らない(text= は使わない)。ws = <link> で読む太さ(足すなら両方に)
+  const CARD_FONTS = [
+    { family: 'Noto Sans JP', id: 'noto', ws: [400, 500, 700] },
+    { family: 'Shippori Mincho', id: 'google:Shippori Mincho', ws: [500, 700] },
+    { family: 'Zen Maru Gothic', id: 'zen-maru', ws: [500, 700] },
+    { family: 'IBM Plex Mono', id: 'google:IBM Plex Mono', ws: [400, 500, 600] },
+    { family: 'Klee One', id: 'google:Klee One', ws: [600] }
+  ];
+  // どの書体にも足す字(text-transform で大文字にして出す所など、DOM の字と出る字が違う所のため)
+  const EXTRA_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,-/・';
+  const familiesOf = (v) => v.split(',').map((x) => x.trim().replace(/^["']|["']$/g, ''));
+  /** 書き出しに埋める @font-face。字を、それを出す要素の font-family に並ぶ書体ごとに集める(代わりの書体で出る字の分も) */
+  async function fontCss(card) {
+    const texts = new Map();
+    const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.nodeValue.trim() || !n.parentElement) continue;
+      for (const fam of familiesOf(getComputedStyle(n.parentElement).fontFamily)) texts.set(fam, (texts.get(fam) || '') + n.nodeValue);
+    }
+    try {
+      const parts = await Promise.all(CARD_FONTS.filter((f) => texts.has(f.family))
+        .map((f) => KitFonts.embedCss(f.id, f.ws, texts.get(f.family) + EXTRA_CHARS)));
+      return parts.join('\n');
+    } catch (e) {
+      throw new Error('書体を取り寄せられませんでした。通信を確かめてください');
+    }
   }
   const EXPORT_SIDES = [['f', '表'], ['b', '裏'], ['both', '両面を並べる']];
   const EXPORT_SCALE = 3;   // 540px → 1620px(85.6mm でおよそ 480dpi)
@@ -611,7 +620,7 @@
     card.classList.add('is-export');
     host.replaceChildren(card);
     card.querySelectorAll('.id-items').forEach((b) => { fitItems(b); b.classList.remove('is-over'); });
-    const css = await fontCss(card.textContent);
+    const css = await fontCss(card);
     const cv = await lib.toCanvas(card, {
       pixelRatio: EXPORT_SCALE, fontEmbedCSS: css, cacheBust: false,
       filter: (n) => !(n.classList && n.classList.contains('ed-ui'))
