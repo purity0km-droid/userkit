@@ -22,6 +22,9 @@
            &close を付けると、見た夢の札を続けて並ぶ返答と、最新の返答のすぐ前にも付ける(近い札の取りこぼしを確かめる)。
            &nols を付けると、枠の中の localStorage を読むと例外になる(サードパーティ Cookie をブロックした Chrome の枠と同じ。
            talklog 1.4.4 が覚える物を親のページに預けるかを確かめる。?host&nols で枠にも渡る)。
+  &v2    … zeta の枠の v2(2026-12-12 から Web で使われている)。トーク名の見出しは枠の中に無く、親のページの SceneHeader にある。
+           ?host&v2 で親のページに見出し([data-testid="chat-header-profile"] の .title16)と、その前に別のトークの名前(.title16.truncate)を置き、
+           枠(?scene&v2)からは見出しを外す。talklog 1.6.2 がページから見出しの名前だけを受け取るかを確かめる。
 -->
 <style>
   body { margin: 0; font: 15px/1.6 system-ui, sans-serif; background: #f4f2f7; }
@@ -72,6 +75,19 @@
     document.querySelector('.bar').replaceChildren(Object.assign(document.createElement('b'), { textContent: '模擬 zeta(親のページ)' }),
       Object.assign(document.createElement('span'), { id: 'info', textContent: 'talklog はユーザースクリプトのように読み込み済み' }));
     document.getElementById('list').remove();
+    if (Q.has('v2')) {
+      // 枠の v2: トーク名の見出しはこのページの SceneHeader(zeta のスクリプトの SceneHeader.tsx と同じ印)。
+      // その前に別のトークの名前を .title16.truncate で置き、talklog が見出しの名前だけを使うかを見る(__renameRoom(名前) で見出しを替える)
+      const other = Object.assign(document.createElement('span'), { className: 'truncate title16', textContent: '別のトーク(白石 澪)' });
+      other.style.cssText = 'font-size:11px;color:#999';
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.setAttribute('data-testid', 'chat-header-profile');
+      head.setAttribute('data-sentry-source-file', 'SceneHeader.tsx');
+      head.append(Object.assign(document.createElement('span'), { className: 'min-w-0 truncate title16 text-white', textContent: '模擬トーク(黒羽 蓮)' }));
+      document.querySelector('.bar').append(other, head);
+      window.__renameRoom = (name) => { head.firstChild.textContent = name; };
+    }
     const f = document.createElement('iframe');
     f.className = 'host-frame';
     f.name = 'zeta-scene-mock';
@@ -399,7 +415,9 @@
     document.title = 'zeta';
     document.body.classList.add('scene');
     list.setAttribute('role', 'log');
-    document.querySelector('.bar b').replaceWith(E('span', 'min-w-0 truncate title16 text-white', '模擬トーク(黒羽 蓮)'));
+    // &v2: 枠の v2 には見出しが無い(トーク名は親のページ)。見出しの代わりに、名前の入らない印だけ置く
+    document.querySelector('.bar b').replaceWith(Q.has('v2') ? E('span', '', '枠の v2(見出しは親のページ)')
+      : E('span', 'min-w-0 truncate title16 text-white', '模擬トーク(黒羽 蓮)'));
     // 入力欄(talklog 1.4.9)。zeta と同じく左端にプラグインのボタンがあり、押すと下からプラグインの一覧が出る(「スマホを開く」でスマホの画面)。
     // talklog のパネルが画面の下に重なって押せなかった(2026-12-08 ユーザー)のを、たたんで押せるかを確かめる
     const plug = E('button', 'relative flex shrink-0', '＋'); plug.type = 'button'; plug.setAttribute('aria-label', 'プラグイン');

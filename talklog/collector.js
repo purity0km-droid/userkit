@@ -10,7 +10,7 @@
  *   読み取った内容はこの端末の中だけで扱い、どこにも送信しない。
  *
  * zeta 固有の目印(画面の作りが変わったらここを直す):
- *   2026-11 から、トーク画面は別オリジンの iframe(https://frame.pingpong.ai/v1/index.html)の中にある。
+ *   2026-11 から、トーク画面は別オリジンの iframe(https://frame.pingpong.ai/v1/index.html。2026-12-12 から Web は /v2/)の中にある。
  *   ブックマークレットは iframe の中に届かないので、ユーザースクリプトで iframe の中でも動かす。
  *   iframe の中ではファイルを保存できない(sandbox に allow-downloads が無い)ので、書き出した HTML は
  *   親のページ(zeta-ai.io)で動いている同じスクリプトに MessageChannel で渡して保存してもらう(saveViaHost / hostListen)。
@@ -23,7 +23,8 @@
  *     夢のパネル … 「のぞく」で開く層。見出しに戻るボタンと [data-dream="moon"]、本文は p[data-dream="paragraph"]、下に前・次のボタンと「1 / 3」
  *     インフォボックス … 行が .chat > span.font-bold(ラベル) + span(値)。閉じていると .text-ellipsis の1行(押すと開く)
  *     再生成候補 … 横にずらして並ぶ。行の左右からはみ出した候補は拾わない
- *     トーク名  … 見出しの .title16.truncate
+ *     トーク名  … 見出しの [data-testid="chat-header-profile"] .title16(.title16.truncate)。枠の v2 には見出しが無く、
+ *                 親のページ(zeta-ai.io)の同じ見出しを、ページの talklog が読んで渡す(hostTitle → takeHostTitle。1.6.2)
  *   以前の画面(zeta-ai.io に直接あった頃。残しておく):
  *     1件の塊   … [data-key^="message-"] / [data-key^="local-reply-"](PC) , ChatMessage / Candidate
  *     吹き出し  … ChatBubbleContainer(発言) / NarratorBubble(地の文) / InfoBoxContent(インフォボックス)
@@ -33,7 +34,7 @@
  */
 (function () {
   'use strict';
-  var VER = '1.6.1';
+  var VER = '1.6.2';
 
   if (window.__talklog && window.__talklog.ver) {
     if (window.__talklogAuto) { window.__talklogAuto = false; window.__talklog.open(); }
@@ -1109,7 +1110,7 @@
   /* ------------------------------------------------------------ スマホをのぞく(zeta の phone-peek プラグイン。1.6.0)
    * プラグインの一覧からだけ開ける。持ち主を選ぶ画面(phone-peek-select。選んだ人は aria-pressed の button)→ ロック画面 →
    * ホーム画面(phone-peek-home-screen。上に時刻と日付)→ アプリ。前の記録も、選ぶ画面から同じ作りのスマホで開く。
-   * アプリの画面に目印は無く、アプリの名前は訳文なので、並び方の特徴でアプリを見分ける(TESTING.md の 5)。
+   * アプリの画面に目印は無く、アプリの名前は訳文なので、並び方の特徴でアプリを見分ける(作業メモ notes/zeta-screen.md の 2)。
    * 利用者が開いた画面だけ読み、押さない(新しく覗くとピースがかかる)。どの発言の時点のスマホかは画面に出ないので、
    * 日記と同じ別のファイルに入れる(2026-12-08)。同じ人でも覗いた時点ごとに中身が違うので、持ち主とホーム画面の日付で分ける
    */
@@ -1691,18 +1692,28 @@
   // 日記とスマホを開いている間は見出しが見つからず、題が「zeta」になっていた(2026-12-08 の実際の書き出し)。
   // トーク画面で見つけたトーク名を覚えておき、見つからないときに使う(1.6.1。読み取りのたびに idleScan で覚え直す)
   var roomTitle = '';
+  // zeta の枠の v2(2026-12-12 から Web で使われている)は、トーク名の見出しが枠の中に無く、親のページ(zeta-ai.io)にある。
+  // ページで動いている talklog が見出しを読んで渡した名前(1.6.2。takeHostTitle。1.6.1 はここが無く、題がすべて「zeta」になった)
+  var hostRoom = '';
+  function headText(sel) { var el = document.querySelector(sel); return el ? el.textContent.trim() : ''; }
   function pageTitle() {
     var t = (document.title || '').replace(/\s*[-|｜]\s*zeta.*$/i, '').trim();
     // zeta のページタイトルは「zeta」だけなので、画面上部のヘッダーにあるトーク名を使う
     if (!t || /^zeta$/i.test(t)) {
-      // 今の画面(iframe の中)は見出しの .title16.truncate。以前の画面は Header の中
-      var hd = document.querySelector(SC('Header') + ' .title16') || document.querySelector(SC('Header') + ' .truncate') ||
-        document.querySelector('.title16.truncate');
-      if (hd && hd.textContent.trim()) t = hd.textContent.trim();
-      else if (roomTitle) t = roomTitle;
+      // 枠の v1 は枠の中の見出し(chat-header-profile の .title16)、以前の画面は Header の中。どちらも無ければページから受け取った名前。
+      // .title16.truncate だけで探すのはその後(v2 の枠では、発言を選ぶ画面の見出しにも当たる)
+      var hd = headText('[data-testid="chat-header-profile"] .title16') || headText(SC('Header') + ' .title16') || headText(SC('Header') + ' .truncate') ||
+        hostRoom || headText('.title16.truncate') || roomTitle;
+      if (hd) t = hd;
     }
     if (t && !/^zeta$/i.test(t)) roomTitle = t;
     return t || 'トーク';
+  }
+  /** 枠の中: ページの talklog から受け取ったトーク名を覚える(空や「zeta」は覚えない) */
+  function takeHostTitle(v) {
+    if (typeof v !== 'string') return;
+    v = v.trim().slice(0, 200);
+    if (v && !/^zeta$/i.test(v)) hostRoom = v;
   }
 
   /** cont = 前回の書き出しの続きから書き出したか(見出しの下と JSON の continued に入れる) */
@@ -1885,6 +1896,7 @@
     diaryScan();
     phoneScan();
     var list = diaryList(), plist = phoneList();
+    await askHostTitle();
     var file = { kind: 'extra', name: fileName(plugKind()), html: buildPlugHtml(list, plist), n: list.length + plist.length, what: plugWhat() };
     var ok = true;
     if (!inFrame()) downloadHtml(file.name, file.html);
@@ -1913,6 +1925,7 @@
     var items = collect();
     if (!items.length) { setState('ready'); say('発言が見つかりませんでした。トーク画面で開いているか確かめてください。', true); return; }
     var cont = useCont() && prevEnd() >= 0;
+    await askHostTitle();
     var file = { name: fileName(), html: buildHtml(items, cont), n: items.length, cont: cont, keys: newestKeys(), partial: !reachedStart(), torn: tornLeft(collectFrom()) };
     if (!inFrame()) { downloadHtml(file.name, file.html); saved(file); return; }
     // iframe の中ではファイルを保存できないので、親のページ(zeta-ai.io)で動いている talklog に渡す
@@ -2032,15 +2045,26 @@
     var send = function () {
       var values = {};
       MEM_KEYS.forEach(function (k) { values[k] = localGet(k); });
-      port.postMessage({ type: 'values', values: values });
+      port.postMessage({ type: 'values', values: values, title: hostTitle() });
     };
     port.onmessage = function (ev) {
       var m = ev.data || {};
       if (m.type === 'get') { send(); return; }
+      if (m.type === 'title') { port.postMessage({ type: 'title', title: hostTitle() }); return; }
       if (m.type !== 'set' || MEM_KEYS.indexOf(m.key) < 0 || !memValid(m.key, m.value)) return;
       localSet(m.key, m.key === LAST_KEY ? lastMerge(localGet(LAST_KEY), m.value) : m.value);
     };
     send();
+  }
+  /**
+   * 親のページ側: トーク名(1.6.2)。zeta の枠の v2 から、見出しは枠の外のこのページにある(SceneHeader の chat-header-profile)。
+   * .title16.truncate だけでは探さない(このページのほかの所に別のトークの名前があっても拾わないように)。
+   * 見出しが無ければページの題の「トーク名 - zeta」(画面を移って開いたときは「zeta」だけなので空)
+   */
+  function hostTitle() {
+    var hd = headText('[data-testid="chat-header-profile"] .title16') || headText('[data-sentry-source-file="SceneHeader.tsx"] .title16');
+    var t = hd || (document.title || '').replace(/\s*[-|｜]\s*zeta.*$/i, '').trim();
+    return t && !/^zeta$/i.test(t) ? t.slice(0, 200) : '';
   }
   function memValid(k, v) {
     if (typeof v !== 'string' || v.length > 65536) return false;
@@ -2108,6 +2132,9 @@
       tm = setTimeout(function () { finish(null); }, 1500);
       port.onmessage = function (ev) {
         var d = ev.data || {};
+        // トーク名はどちらの返事にも付いてくる(1.6.2。zeta の枠の v2 では、枠の中に見出しが無いため)
+        if (d.type === 'values' || d.type === 'title') takeHostTitle(d.title);
+        if (d.type === 'title' && titleWait) titleWait();
         if (d.type === 'values' && d.values && typeof d.values === 'object') finish(d.values);
       };
       if (reuse) {
@@ -2119,6 +2146,28 @@
       try { window.parent.postMessage({ talklog: 'mem', v: 1 }, target, [ch.port2]); } catch (e) { finish(null); }
     });
     return memWait;
+  }
+  /**
+   * 枠の中: 書き出す直前に、ページの talklog にトーク名を聞き直す(1.6.2。パネルを開いた後に見出しが出た・替わったときのため)。
+   * 返事は 1 秒まで待つ。ページとつながっていない(memPort が無い)ときや返事が無いときは、それまでの名前で書き出す
+   */
+  var titleWait = null;
+  function askHostTitle() {
+    if (!memPort) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var done = false, tm = 0;
+      var end = function () {
+        if (done) return;
+        done = true;
+        clearTimeout(tm);
+        if (titleWait === end) titleWait = null;
+        resolve();
+      };
+      if (titleWait) titleWait();
+      titleWait = end;
+      tm = setTimeout(end, 1000);
+      try { memPort.postMessage({ type: 'title' }); } catch (e) { end(); }
+    });
   }
 
   /*

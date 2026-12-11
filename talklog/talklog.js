@@ -197,9 +197,14 @@
     nc.forEach((i, q) => { items.push(neu[i]); put(q); });
     return { items, carried };
   }
+  // トーク名を読めなかった書き出しの題(talklog 1.6.1 は、zeta の枠が新しくなった 2026-12-12 から、題がすべて「zeta」になった)
+  const unnamedTitle = (t) => !t || /^zeta$/i.test(t) || t === 'トーク';
   function joinLogs(logs) {
-    const titles = [...new Set(logs.map((l) => l.title))];
+    // 題が「zeta」のファイルは、名前のあるファイルとつなげられる(つないだ題は名前のある方)。同じトークかどうかは、下のつなぎ目で中身を照らして確かめる
+    const titles = [...new Set(logs.map((l) => l.title).filter((t) => !unnamedTitle(t)))];
     if (titles.length > 1) throw new Error(`トーク名が違うファイルが混ざっています（${titles.map((t) => `「${t}」`).join('・')}）。同じトークのファイルだけを選んでください。`);
+    const title = titles.length ? titles[0] : logs[0].title;
+    const mixed = titles.length > 0 && logs.some((l) => unnamedTitle(l.title));
     const time = (l) => Date.parse(l.savedAt) || 0;
     const sorted = logs.slice().sort((a, b) => time(a) - time(b));
     let acc = null, base = null, used = [], report = [];
@@ -264,11 +269,17 @@
       const p = joinPoint(acc, l.items, acc.length);
       const hit = p.at >= 0 && p.run >= Math.min(3, coreIdx(l.items).length);
       if (hit && p.at > coreIdx(acc)[0]) append(l, p.at, '。途中から書き出したファイルです');
-      else if (hit || l.items.length >= acc.length) begin(l);
+      else if (hit) begin(l);
+      // 中身がつながらない長いファイルは、最初から書き出し直した物とみなす。ただし題が「zeta」のファイルが混ざっているときは、
+      // 別のトークのファイルを土台にしないように、中身がつながるときだけにする
+      else if (l.items.length >= acc.length && mixed && (unnamedTitle(l.title) || unnamedTitle(base.title))) {
+        throw new Error(`「${l.name}」は、前のファイルとつながる所が見つかりませんでした。題が「zeta」のファイルは、中身がつながるときだけ、ほかのファイルとつなげます。同じトークのファイルかどうかを確かめてください。`);
+      }
+      else if (l.items.length >= acc.length) begin(l);
       else throw new Error(`「${l.name}」は、前のファイルとつながる所が見つかりませんでした。途中から書き出したファイルなら、間の発言が抜けています。最初から書き出したファイルなら、それより前に保存したファイルを外して選び直してください。`);
     }
     const parts = used.map((l) => ({ savedAt: l.savedAt, tool: l.tool, n: l.items.length }));
-    return { title: base.title, savedAt: sorted[sorted.length - 1].savedAt, tool: base.tool, items: acc, parts, report: skipped.concat(report) };
+    return { title, savedAt: sorted[sorted.length - 1].savedAt, tool: base.tool, items: acc, parts, report: skipped.concat(report) };
   }
   /** ビューアで見せる形(parseLog と同じ。夢は地の文として出る) */
   function viewItem(x) {
